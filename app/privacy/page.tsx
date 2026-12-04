@@ -42,7 +42,8 @@ export default function PrivacyPage() {
         <p className={textClass}>
           Some images in title details load straight from other services. Cast photos and most episode stills come
           from TMDB (image.tmdb.org), and other episode stills from Stremio (episodes.metahub.space). Your player
-          fetches these itself, so those services see your IP address and the image it asks for.
+          fetches these itself, so those services see your IP address and the image it asks for. If you turn on
+          episode thumbnails, POLIS loads those stills for your player.
         </p>
       </section>
 
