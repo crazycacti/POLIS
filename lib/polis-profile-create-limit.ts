@@ -24,7 +24,9 @@ export function profileCreateClientKey(request: Request): string {
 }
 
 function current(entry: CreateWindow | undefined, now: number): CreateWindow {
-  if (!entry || now - entry.windowStart >= WINDOW_MS) return { count: 0, windowStart: now };
+  if (!entry || now < entry.windowStart || now - entry.windowStart >= WINDOW_MS) {
+    return { count: 0, windowStart: now };
+  }
   return entry;
 }
 

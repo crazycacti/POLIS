@@ -35,4 +35,11 @@ describe("profile creation limit", () => {
     expect(profileCreateRetryAfterSeconds("brand-new", start)).not.toBeNull();
     expect(profileCreateRetryAfterSeconds("brand-new", start + HOUR_MS)).toBeNull();
   });
+
+  test("does not keep a client blocked when the clock steps back", () => {
+    const later = 300 * HOUR_MS;
+    for (let i = 0; i < SERVER_LIMIT; i += 1) recordProfileCreated(`clock-${i}`, later);
+    expect(profileCreateRetryAfterSeconds("after-clock-step", later)).not.toBeNull();
+    expect(profileCreateRetryAfterSeconds("after-clock-step", later - 24 * HOUR_MS)).toBeNull();
+  });
 });
