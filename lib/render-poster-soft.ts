@@ -350,7 +350,7 @@ export function capsuleAt(text: string, fs: number, left: number, centerY: numbe
   return { text: fitted, fs, tab: false, rect: { left, top: Math.round(centerY - height / 2), width, height } };
 }
 
-function topTabAt(text: string, fs: number, w: number, maxW: number): Capsule | null {
+export function topTabAt(text: string, fs: number, w: number, maxW: number): Capsule | null {
   const padX = Math.round(fs * CAPSULE_PAD_X * 1.3);
   const fitted = fitSoftText(text, fs, 600, maxW - padX * 2);
   if (!fitted) return null;
@@ -380,7 +380,7 @@ const STAR_GAP_SHARE = 0.32;
 const STAR_INNER_RATIO = 0.48;
 const STAR_POINTS = 5;
 
-function starPath(cx: number, cy: number, outer: number): string {
+export function starPath(cx: number, cy: number, outer: number): string {
   const inner = outer * STAR_INNER_RATIO;
   const points: string[] = [];
   for (let i = 0; i < STAR_POINTS * 2; i += 1) {
@@ -417,7 +417,7 @@ export function ratingCapsuleAt(params: {
   };
 }
 
-async function ratingCapsuleSvg(
+export async function ratingCapsuleSvg(
   base: Buffer,
   capsule: RatingCapsule,
   color: string,

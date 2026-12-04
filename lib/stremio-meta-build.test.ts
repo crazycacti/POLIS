@@ -84,3 +84,40 @@ describe("buildStremioMetaRecord", () => {
     expect(meta.app_extras).toBeUndefined();
   });
 });
+
+describe("episode thumbnails in series meta", () => {
+  const series = () =>
+    resolvedTitle({
+      stremioType: "series",
+      videos: [
+        {
+          id: "tt0000001:1:2",
+          title: "Two",
+          season: 1,
+          episode: 2,
+          thumbnail: "https://image.tmdb.org/t/p/w780/still.jpg",
+        },
+      ],
+    });
+
+  test("keeps the direct still when episode overlays are off", () => {
+    const meta = buildStremioMetaRecord(series(), "https://polis.test", undefined, "logo=1", "cfg123");
+    const videos = meta.videos as { thumbnail: string }[];
+    expect(videos[0]?.thumbnail).toBe("https://image.tmdb.org/t/p/w780/still.jpg");
+  });
+
+  test("points thumbnails at the profile's episode route when overlays are on", () => {
+    const meta = buildStremioMetaRecord(series(), "https://polis.test/", undefined, "ep=corner&ep_parts=score", "cfg123");
+    const videos = meta.videos as { thumbnail: string }[];
+    expect(videos[0]?.thumbnail).toMatch(
+      /^https:\/\/polis\.test\/cfg123\/episode\/imdb\/tt0000001\/1\/2\.jpg\?v=[0-9a-f]{8}$/,
+    );
+    expect(String(meta.poster)).not.toContain("ep=");
+  });
+
+  test("needs a profile to rewrite thumbnails", () => {
+    const meta = buildStremioMetaRecord(series(), "https://polis.test", undefined, "ep=corner", null);
+    const videos = meta.videos as { thumbnail: string }[];
+    expect(videos[0]?.thumbnail).toBe("https://image.tmdb.org/t/p/w780/still.jpg");
+  });
+});

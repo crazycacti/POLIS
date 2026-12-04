@@ -244,3 +244,16 @@ describe("shade and label background", () => {
     expect(parsePosterOverlayQuery(new URLSearchParams("pill_alpha=-5")).pillAlpha).toBe(0);
   });
 });
+
+describe("episode settings in the poster query", () => {
+  test("are left out while off, so existing profile URLs do not change", () => {
+    expect(serializePosterQuery(POSTER_OVERLAY_DEFAULTS)).not.toContain("ep=");
+  });
+
+  test("round-trip when on, including an empty part list", () => {
+    const on = { ...POSTER_OVERLAY_DEFAULTS, episodeStyle: "band" as const, episodeParts: "" };
+    const parsed = parsePosterOverlayQuery(new URLSearchParams(serializePosterQuery(on)));
+    expect(parsed.episodeStyle).toBe("band");
+    expect(parsed.episodeParts).toBe("");
+  });
+});

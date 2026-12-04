@@ -32,7 +32,13 @@ import type {
   RatingStyle,
   ShadeLevel,
 } from "@/lib/poster-query";
-import { LOGO_SOURCES_AUTO, PILL_ALPHA_MAX, PILL_ALPHA_MIN } from "@/lib/poster-query";
+import {
+  parseEpisodeParts,
+  toggleEpisodePart,
+  type EpisodePart,
+  type EpisodeStyle,
+} from "@/lib/episode-overlay";
+import { LOGO_SOURCES_AUTO, PILL_ALPHA_MAX, PILL_ALPHA_MIN, serializePosterQuery } from "@/lib/poster-query";
 import {
   TEXT_SIZE_MAX,
   TEXT_SIZE_MIN,
@@ -51,6 +57,40 @@ import {
   type RatingBadgeStyle,
   type RatingSource,
 } from "@/lib/ratings";
+
+const EPISODE_STYLE_OPTIONS: { value: Exclude<EpisodeStyle, "off">; label: string }[] = [
+  { value: "corner", label: "Corner tags" },
+  { value: "band", label: "Title band" },
+  { value: "match", label: "Match posters" },
+];
+
+const EPISODE_PART_OPTIONS: { value: EpisodePart; label: string }[] = [
+  { value: "score", label: "Score" },
+  { value: "new", label: "New" },
+  { value: "number", label: "Episode number" },
+  { value: "milestone", label: "Premiere and finale" },
+];
+
+const EPISODE_PREVIEW_PATH = "/preview/episode";
+
+function episodeSummary(overlay: PosterOverlayQuery): string {
+  return EPISODE_STYLE_OPTIONS.find((option) => option.value === overlay.episodeStyle)?.label ?? OFF_SUMMARY;
+}
+
+function EpisodePreview(props: { overlay: PosterOverlayQuery }) {
+  const src = `${EPISODE_PREVIEW_PATH}?${serializePosterQuery({ ...props.overlay, trendRank: null })}`;
+  return (
+    <img
+      alt="Episode thumbnail preview"
+      className="aspect-video w-full max-w-xs rounded-lg bg-zinc-900 object-cover sm:col-span-2"
+      decoding="async"
+      height={270}
+      key={src}
+      src={src}
+      width={480}
+    />
+  );
+}
 
 const LOGO_SOURCE_ORDERS: { value: string; label: string }[] = [
   { value: LOGO_SOURCES_AUTO, label: "Match the art" },
@@ -763,6 +803,49 @@ export function SetupOverlayPanel(props: {
           unit="%"
           value={overlay.pillAlpha}
         />
+      </PosterPartRow>
+
+      <PosterPartRow
+        enabled={{
+          checked: overlay.episodeStyle !== "off",
+          onChange: (on) => setOverlay((o) => ({ ...o, episodeStyle: on ? "corner" : "off" })),
+        }}
+        name="Episode thumbnails"
+        onToggle={toggle("episodes")}
+        open={openPart === "episodes"}
+        part="episodes"
+        summary={episodeSummary(overlay)}
+      >
+        {overlay.episodeStyle === "off" ? null : (
+          <>
+            <SetupOverlayField label="Style">
+              <select
+                className="polis-select w-full"
+                onChange={(e) => setOverlay((o) => ({ ...o, episodeStyle: e.target.value as EpisodeStyle }))}
+                value={overlay.episodeStyle}
+              >
+                {EPISODE_STYLE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </SetupOverlayField>
+            <div aria-label="Show on each thumbnail" className="flex flex-wrap gap-2 sm:col-span-2" role="group">
+              {EPISODE_PART_OPTIONS.map((option) => (
+                <ChipToggle
+                  key={option.value}
+                  label={option.label}
+                  onChange={(on) =>
+                    setOverlay((o) => ({ ...o, episodeParts: toggleEpisodePart(o.episodeParts, option.value, on) }))
+                  }
+                  pressed={parseEpisodeParts(overlay.episodeParts).includes(option.value)}
+                />
+              ))}
+            </div>
+            <EpisodePreview overlay={overlay} />
+          </>
+        )}
       </PosterPartRow>
     </ul>
   );

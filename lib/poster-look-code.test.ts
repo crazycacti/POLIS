@@ -101,3 +101,15 @@ describe("look json", () => {
     expect(decodeLookCode(link)?.look).toBe("classic");
   });
 });
+
+describe("looks and episode thumbnails", () => {
+  test("applying a look keeps the profile's episode settings", () => {
+    const current = { ...POSTER_OVERLAY_DEFAULTS, episodeStyle: "band" as const, episodeParts: "number" };
+    const fields = decodeLookCode(encodeLookCode({ ...POSTER_OVERLAY_DEFAULTS, look: "classic" }));
+    expect(fields).not.toBeNull();
+    const applied = applyLookFields(current, fields ?? {});
+    expect(applied.look).toBe("classic");
+    expect(applied.episodeStyle).toBe("band");
+    expect(applied.episodeParts).toBe("number");
+  });
+});

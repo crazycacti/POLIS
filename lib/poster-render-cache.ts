@@ -12,7 +12,7 @@ import { polisEnvPositiveInt } from "@/lib/polis-env-int";
 import { polisSingleflight } from "@/lib/polis-singleflight";
 import { renderPosterForImdb } from "@/lib/poster-pipeline";
 import type { PosterOverlayQuery } from "@/lib/poster-query";
-import { parsePosterOverlayQuery, serializePosterQuery } from "@/lib/poster-query";
+import { parsePosterOverlayQuery, serializePosterQuery, withoutEpisodeSettings } from "@/lib/poster-query";
 import { integratorCacheFingerprint } from "@/lib/integrator-cache-fingerprint";
 import type { TmdbCredential } from "@/lib/tmdb-auth";
 import { findTmdbTitle } from "@/lib/tmdb-resolve";
@@ -95,7 +95,7 @@ type PosterCacheKeyParams = {
 };
 
 function posterCacheKeyParts(params: PosterCacheKeyParams, prefix: string, dropTrendRank: boolean): string {
-  const overlay = parsePosterOverlayQuery(new URLSearchParams(params.overlayQueryString));
+  const overlay = withoutEpisodeSettings(parsePosterOverlayQuery(new URLSearchParams(params.overlayQueryString)));
   const canonicalOverlay = serializePosterQuery(dropTrendRank ? { ...overlay, trendRank: null } : overlay);
   const scope = params.configId?.trim() || "_";
   const integrator =

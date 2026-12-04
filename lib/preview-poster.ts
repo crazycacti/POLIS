@@ -4,7 +4,7 @@ import { posterContentType, posterDiskExtension } from "@/lib/poster-output-form
 import { POLIS_RENDERER_REVISION } from "@/lib/polis-renderer";
 import { polisSingleflight } from "@/lib/polis-singleflight";
 import { renderPosterForImdb } from "@/lib/poster-pipeline";
-import { serializePosterQuery, type PosterOverlayQuery } from "@/lib/poster-query";
+import { serializePosterQuery, withoutEpisodeSettings, type PosterOverlayQuery } from "@/lib/poster-query";
 import { withLiveTrendRank } from "@/lib/poster-render-cache";
 import {
   cachedPreviewThumb,
@@ -86,7 +86,7 @@ export function previewRenderCacheKey(params: {
     String(POLIS_RENDERER_REVISION),
     params.language,
     params.imdbId,
-    serializePosterQuery(params.overlay),
+    serializePosterQuery(withoutEpisodeSettings(params.overlay)),
     previewProvidersTag(params.providers),
   ].join("\0");
 }

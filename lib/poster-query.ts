@@ -1,3 +1,11 @@
+import {
+  EPISODE_PARTS_DEFAULT,
+  EPISODE_STYLE_DEFAULT,
+  parseEpisodeParts,
+  parseEpisodeStyle,
+  serializeEpisodeParts,
+  type EpisodeStyle,
+} from "@/lib/episode-overlay";
 import type { RatingSource } from "@/lib/ratings";
 import {
   parseRatingBadgePosition,
@@ -88,6 +96,8 @@ export type PosterOverlayQuery = {
   ratingBadgeScale: RatingBadgeScale;
   ratingBadgePosition: RatingBadgePosition;
   trendRank: number | null;
+  episodeStyle: EpisodeStyle;
+  episodeParts: string;
 };
 
 export const FONT_SIZE_MIN = 16;
@@ -133,6 +143,8 @@ export const POSTER_OVERLAY_DEFAULTS: PosterOverlayQuery = {
   ratingBadgeScale: "own",
   ratingBadgePosition: "bottom",
   trendRank: null,
+  episodeStyle: EPISODE_STYLE_DEFAULT,
+  episodeParts: EPISODE_PARTS_DEFAULT,
 };
 
 const OVERLAY_STYLE_DEFAULT_KEYS = [
@@ -415,6 +427,8 @@ export function parsePosterOverlayQuery(searchParams: URLSearchParams): PosterOv
     ratingBadgeStyle: parseRatingBadgeStyle(searchParams.get("rating_badge_style")),
     ratingBadgeScale: parseRatingBadgeScale(searchParams.get("rating_scale")),
     ratingBadgePosition: parseRatingBadgePosition(searchParams.get("rating_position")),
+    episodeStyle: parseEpisodeStyle(searchParams.get("ep")),
+    episodeParts: serializeEpisodeParts(parseEpisodeParts(searchParams.get("ep_parts"))),
     trendRank,
   };
   return syncFooterPadsWhenBothEnabled(parsed);
@@ -494,7 +508,15 @@ export function serializePosterQuery(opts: PosterOverlayQuery): string {
   if (synced.trendRank != null) {
     p.set("trend_rank", String(synced.trendRank));
   }
+  if (synced.episodeStyle !== EPISODE_STYLE_DEFAULT) {
+    p.set("ep", synced.episodeStyle);
+    p.set("ep_parts", serializeEpisodeParts(parseEpisodeParts(synced.episodeParts)));
+  }
   return p.toString();
+}
+
+export function withoutEpisodeSettings(overlay: PosterOverlayQuery): PosterOverlayQuery {
+  return { ...overlay, episodeStyle: EPISODE_STYLE_DEFAULT, episodeParts: EPISODE_PARTS_DEFAULT };
 }
 
 export function posterShapeFromQuery(queryString: string): PosterShape {

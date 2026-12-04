@@ -16,6 +16,8 @@ const NON_LOOK_KEYS = new Set<keyof PosterOverlayQuery>([
   "artworkFallback",
   "trendRank",
   "posterShape",
+  "episodeStyle",
+  "episodeParts",
 ]);
 
 export type PosterLookFields = Partial<PosterOverlayQuery>;
@@ -47,6 +49,8 @@ export function applyLookFields(
     artworkMovie: overlay.artworkMovie,
     artworkFallback: overlay.artworkFallback,
     trendRank: overlay.trendRank,
+    episodeStyle: overlay.episodeStyle,
+    episodeParts: overlay.episodeParts,
   };
 }
 

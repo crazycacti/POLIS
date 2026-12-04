@@ -91,3 +91,15 @@ describe("poster shape in cache keys", () => {
     expect(posterRenderCacheKey(params(portrait))).not.toContain("shape=");
   });
 });
+
+describe("episode settings and poster cache keys", () => {
+  test("turning episode thumbnails on does not re-render posters", () => {
+    const base = { imdbId: "tt0111161", language: "en-US", configId: "abc123" };
+    const off = posterRenderCacheKey({ ...base, overlayQueryString: serializePosterQuery(POSTER_OVERLAY_DEFAULTS) });
+    const on = posterRenderCacheKey({
+      ...base,
+      overlayQueryString: serializePosterQuery({ ...POSTER_OVERLAY_DEFAULTS, episodeStyle: "match", episodeParts: "score" }),
+    });
+    expect(on).toBe(off);
+  });
+});

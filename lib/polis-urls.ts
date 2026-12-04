@@ -6,6 +6,15 @@ export function normalizePublicBase(base: string): string {
   return base.trim().replace(/\/$/, "");
 }
 
+const EPISODE_QUERY_KEYS = ["ep", "ep_parts"] as const;
+
+function posterOnlyQuery(query: string): string {
+  const params = new URLSearchParams(query);
+  if (!EPISODE_QUERY_KEYS.some((key) => params.has(key))) return query;
+  for (const key of EPISODE_QUERY_KEYS) params.delete(key);
+  return params.toString();
+}
+
 export function posterArtUrl(params: {
   publicBase: string;
   imdbId: string;
@@ -13,10 +22,9 @@ export function posterArtUrl(params: {
   configId?: string | null;
 }): string {
   const b = normalizePublicBase(params.publicBase);
-  const qs =
-    typeof params.query === "string"
-      ? params.query.trim()
-      : serializePosterQuery(params.query);
+  const qs = posterOnlyQuery(
+    typeof params.query === "string" ? params.query.trim() : serializePosterQuery(params.query),
+  );
   const path = params.configId
     ? `/${params.configId}/poster/imdb/poster-default/${params.imdbId}.jpg`
     : `/poster/imdb/poster-default/${params.imdbId}.jpg`;
@@ -55,6 +63,18 @@ export function backdropArtUrl(
   return `${b}${path}`;
 }
 
+export function episodeArtUrl(params: {
+  publicBase: string;
+  configId: string;
+  imdbId: string;
+  season: number;
+  episode: number;
+  version: string;
+}): string {
+  const b = normalizePublicBase(params.publicBase);
+  return `${b}/${params.configId}/episode/imdb/${params.imdbId}/${params.season}/${params.episode}.jpg?v=${params.version}`;
+}
+
 export function logoArtUrl(publicBase: string, imdbId: string, configId?: string | null): string {
   const b = normalizePublicBase(publicBase);
   const path = configId
@@ -78,7 +98,7 @@ export function aiometadataArtPatterns(
   posterQueryString: string,
 ): AiometadataPatternSet {
   const b = normalizePublicBase(publicBase);
-  const merged = mergePosterQueryForAiometadataPattern(queryWithoutShape(posterQueryString.trim()));
+  const merged = mergePosterQueryForAiometadataPattern(posterOnlyQuery(queryWithoutShape(posterQueryString.trim())));
   const path = `${b}/poster/imdb/poster-default/{imdb_id}.jpg?${merged}`;
   return {
     posterPattern: `${path}&${SHAPE_PARAM}={shape}`,

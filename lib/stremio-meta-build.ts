@@ -1,6 +1,7 @@
 import { mergePosterQueryWithIntegratorAuth } from "@/lib/integrator-auth";
-import { defaultPosterQueryString, posterShapeFromQuery } from "@/lib/poster-query";
-import { backdropArtUrl, landscapePosterArtUrl, logoArtUrl, posterArtUrl } from "@/lib/polis-urls";
+import { episodeOverlayVersion } from "@/lib/episode-overlay";
+import { defaultPosterQueryString, parsePosterOverlayQuery, posterShapeFromQuery } from "@/lib/poster-query";
+import { backdropArtUrl, episodeArtUrl, landscapePosterArtUrl, logoArtUrl, posterArtUrl } from "@/lib/polis-urls";
 import type { StremioMetaVideo } from "@/lib/tmdb-series-videos";
 import type { ResolvedTitle } from "@/lib/tmdb-resolve";
 
@@ -52,6 +53,21 @@ function buildMetaLinks(resolved: ResolvedTitle): StremioMetaLink[] {
   }
 
   return links;
+}
+
+function episodeThumbnailBuilder(
+  publicBase: string,
+  imdbId: string,
+  posterQueryString: string | undefined,
+  configId: string | null | undefined,
+): ((video: StremioMetaVideo) => string) | null {
+  if (!configId) return null;
+  const profileQuery = posterQueryString?.trim() ?? "";
+  const overlay = parsePosterOverlayQuery(new URLSearchParams(profileQuery));
+  if (overlay.episodeStyle === "off") return null;
+  const version = episodeOverlayVersion(overlay.episodeStyle, overlay.episodeParts, profileQuery);
+  return (video) =>
+    episodeArtUrl({ publicBase, configId, imdbId, season: video.season, episode: video.episode, version });
 }
 
 export function buildStremioMetaRecord(
@@ -149,6 +165,7 @@ export function buildStremioMetaRecord(
   }
 
   if (resolved.stremioType === "series" && resolved.videos && resolved.videos.length > 0) {
+    const episodeThumbnail = episodeThumbnailBuilder(publicBase, resolved.imdbId, posterQueryString, configId);
     out.videos = resolved.videos.map((video: StremioMetaVideo) => ({
       id: video.id,
       title: video.title,
@@ -156,7 +173,7 @@ export function buildStremioMetaRecord(
       season: video.season,
       episode: video.episode,
       overview: video.overview,
-      thumbnail: video.thumbnail,
+      thumbnail: episodeThumbnail ? episodeThumbnail(video) : video.thumbnail,
     }));
   }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { aiometadataArtPatterns, landscapePosterArtUrl } from "@/lib/polis-urls";
+import { aiometadataArtPatterns, landscapePosterArtUrl, posterArtUrl } from "@/lib/polis-urls";
 
 describe("aiometadataArtPatterns", () => {
   it("always includes AIO key placeholders for AIOMetadata API list substitution", () => {
@@ -50,5 +50,18 @@ describe("landscapePosterArtUrl", () => {
     expect(url.startsWith("https://polis.example/abc/poster/imdb/poster-default/tt0111161.jpg?")).toBe(true);
     expect(query.getAll("shape")).toEqual(["landscape"]);
     expect(query.get("trend_rank")).toBe("3");
+  });
+});
+
+describe("episode settings stay out of poster URLs", () => {
+  it("posterArtUrl drops ep and ep_parts", () => {
+    const url = posterArtUrl({ publicBase: "https://polis.test", imdbId: "tt1", query: "logo=1&ep=band&ep_parts=score" });
+    expect(url).toBe("https://polis.test/poster/imdb/poster-default/tt1.jpg?logo=1");
+  });
+
+  it("AIOMetadata patterns drop them too", () => {
+    const { posterPattern } = aiometadataArtPatterns("https://polis.test", "logo=1&ep=corner&ep_parts=new");
+    expect(posterPattern).not.toContain("ep=");
+    expect(posterPattern).not.toContain("ep_parts");
   });
 });
