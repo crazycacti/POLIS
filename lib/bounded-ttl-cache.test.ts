@@ -1,10 +1,10 @@
 import { describe, expect, it, setSystemTime } from "bun:test";
 
-import { CatalogResumePoints } from "@/lib/catalog-resume-points";
+import { BoundedTtlCache } from "@/lib/bounded-ttl-cache";
 
-describe("CatalogResumePoints", () => {
+describe("BoundedTtlCache", () => {
   it("drops the least recently used point past the cap", () => {
-    const points = new CatalogResumePoints<number>(2, 60_000);
+    const points = new BoundedTtlCache<number>(2, 60_000);
     points.set("a", 1);
     points.set("b", 2);
     expect(points.get("a")).toBe(1);
@@ -16,7 +16,7 @@ describe("CatalogResumePoints", () => {
   });
 
   it("forgets a point after its time to live", () => {
-    const points = new CatalogResumePoints<number>(4, 1_000);
+    const points = new BoundedTtlCache<number>(4, 1_000);
     try {
       setSystemTime(new Date("2026-12-03T00:00:00Z"));
       points.set("a", 1);

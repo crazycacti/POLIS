@@ -10,7 +10,7 @@ import {
   parseCatalogSkip,
   STREMIO_CATALOG_PAGE_SIZE,
 } from "@/lib/stremio-catalog-extra";
-import { CatalogResumePoints } from "@/lib/catalog-resume-points";
+import { BoundedTtlCache } from "@/lib/bounded-ttl-cache";
 import { catalogTtlMs } from "@/lib/stremio-response-cache";
 import { isImdbId } from "@/lib/stremio-imdb-id";
 import type { TmdbCredential } from "@/lib/tmdb-auth";
@@ -61,7 +61,7 @@ type MdblistListRow = Record<string, unknown>;
 
 type MdblistResumePoint = { listEnded: true } | { listEnded: false; cursor: string };
 
-const mdblistResumePoints = new CatalogResumePoints<MdblistResumePoint>(
+const mdblistResumePoints = new BoundedTtlCache<MdblistResumePoint>(
   MDBLIST_RESUME_POINT_LIMIT,
   MDBLIST_RESUME_POINT_TTL_MS,
 );
@@ -242,7 +242,7 @@ type TmdbResumePoint = {
   seen: string[];
 };
 
-const tmdbResumePoints = new CatalogResumePoints<TmdbResumePoint>(
+const tmdbResumePoints = new BoundedTtlCache<TmdbResumePoint>(
   TMDB_RESUME_POINT_LIMIT,
   Math.max(TMDB_RESUME_POINT_MIN_TTL_MS, 2 * catalogTtlMs()),
 );

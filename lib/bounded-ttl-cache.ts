@@ -1,6 +1,6 @@
 type StoredPoint<T> = { value: T; storedAt: number };
 
-export class CatalogResumePoints<T> {
+export class BoundedTtlCache<T> {
   private readonly points = new Map<string, StoredPoint<T>>();
 
   constructor(
