@@ -48,11 +48,14 @@ The install URL contains your profile id, and anyone with it can use POLIS with 
 
 ### AIOMetadata
 
-Open **More install options** to copy `customPosterUrlPattern` and `customLandscapeUrlPattern`. These work without a profile. The `{tmdb_key?}`, `{mdblist_key?}` and `{fanart_key?}` placeholders take the keys you already set in AIOMetadata. When they are empty, the server's keys are used.
+Open **More install options** to copy `customPosterUrlPattern` and `customLandscapeUrlPattern`. These work without a profile. The `{tmdb_key?}`, `{mdblist_key?}` and `{fanart_key?}` placeholders take the keys you already set in AIOMetadata.
+
+- The public instance has no server keys. Without a TMDB key in AIOMetadata, poster URLs answer 503 Unavailable. Without an MDBList key, posters leave out ratings from sites other than TMDB, trend tags, quality badges and age labels.
+- A self-hosted server with its own keys uses them when a placeholder is empty.
 
 ### Keys on the public instance
 
-The public instance has no server keys. Add your own TMDB and MDBList keys under **API keys**; Fanart.tv and TheTVDB are optional. Your keys are saved in your profile and used only for your posters and catalogs.
+The public instance has no server keys. Add your own TMDB key under **API keys**. Add an MDBList key too if your look shows ratings from sites other than TMDB, trend tags, quality badges or age labels, or if you use watchlist or list catalogs; **Use TMDB only** turns those parts off. Fanart.tv and TheTVDB are optional. Your keys are saved in your profile and used only for your posters and catalogs.
 
 On a self-hosted server you can set server keys instead. Each profile then gets a daily share of them, and limits apply per client. Watchlist and list catalogs always need the visitor's own MDBList key.
 
