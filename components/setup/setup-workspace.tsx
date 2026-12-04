@@ -742,6 +742,19 @@ export function SetupWorkspace(props: {
     }
   }
 
+  function openPasswordDialog() {
+    setPasswordDialogError(null);
+    setPasswordDialogOpen(true);
+  }
+
+  function setPasswordToDelete() {
+    if (lockReason) {
+      setConfigError(lockReason);
+      return;
+    }
+    openPasswordDialog();
+  }
+
   function handleSaveClick() {
     if (lockReason) return;
     if (!origin) {
@@ -749,8 +762,7 @@ export function SetupWorkspace(props: {
       return;
     }
     if (needsPasswordOnSave) {
-      setPasswordDialogError(null);
-      setPasswordDialogOpen(true);
+      openPasswordDialog();
       return;
     }
     void saveConfigToServer();
@@ -1119,6 +1131,7 @@ export function SetupWorkspace(props: {
         onSave={handleSaveClick}
         onNewInstallUrl={configExists && configHasPassword && saveStatus === "saved" ? rotateInstallUrl : undefined}
         onDeleteProfile={configExists && configHasPassword ? deleteProfile : undefined}
+        onSetPasswordToDelete={configExists && !configHasPassword ? setPasswordToDelete : undefined}
         landscapePattern={patterns?.landscapePattern ?? null}
         posterPattern={patterns?.posterPattern ?? null}
         saveLabel={configId ? "Save" : "Create profile"}

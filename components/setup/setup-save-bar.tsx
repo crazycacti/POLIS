@@ -42,6 +42,7 @@ export function SetupSaveBar(props: {
   onSave: () => void;
   onNewInstallUrl?: () => Promise<string | null>;
   onDeleteProfile?: () => Promise<string | null>;
+  onSetPasswordToDelete?: () => void;
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [deleteStep, setDeleteStep] = useState<"idle" | "confirm" | "working">("idle");
@@ -233,6 +234,35 @@ export function SetupSaveBar(props: {
                       type="button"
                     >
                       {deleteStep === "working" ? "Deleting…" : "Delete profile"}
+                    </button>
+                  </div>
+                )
+              ) : null}
+              {!props.onDeleteProfile && props.onSetPasswordToDelete ? (
+                deleteStep === "idle" ? (
+                  <button
+                    className="polis-btn-secondary self-start text-red-300 hover:text-red-200"
+                    onClick={() => setDeleteStep("confirm")}
+                    type="button"
+                  >
+                    Delete profile
+                  </button>
+                ) : (
+                  <div aria-label="Delete profile" className="flex flex-wrap items-center gap-3" role="group">
+                    <p className="text-sm text-amber-100/95">Set a password before deleting this profile.</p>
+                    <button className="polis-btn-secondary" onClick={() => setDeleteStep("idle")} type="button">
+                      Cancel
+                    </button>
+                    <button
+                      className="polis-btn"
+                      onClick={() => {
+                        setDeleteStep("idle");
+                        setOptionsOpen(false);
+                        props.onSetPasswordToDelete?.();
+                      }}
+                      type="button"
+                    >
+                      Set password
                     </button>
                   </div>
                 )

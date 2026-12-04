@@ -37,8 +37,12 @@ export default function PrivacyPage() {
         <p className={textClass}>
           To build posters and catalogs, the POLIS server asks TMDB, MDBList, Fanart.tv, TheTVDB and artwork sources
           for the titles you view, using the keys in your profile or the server&apos;s own keys. They receive the
-          title being looked up and the key, from the server. They do not receive your IP address or browser
-          details.
+          title being looked up and the key, from the server, not your IP address or browser details.
+        </p>
+        <p className={textClass}>
+          Some images in title details load straight from other services. Cast photos and most episode stills come
+          from TMDB (image.tmdb.org), and other episode stills from Stremio (episodes.metahub.space). Your player
+          fetches these itself, so those services see your IP address and the image it asks for.
         </p>
       </section>
 
@@ -54,8 +58,8 @@ export default function PrivacyPage() {
         <h2 className={headingClass}>Deleting your data</h2>
         <p className={textClass}>
           Open your profile on the configure page and choose More install options, then Delete profile. This removes
-          the profile, its keys, badges and cached posters from the server. Clear this site&apos;s data in your
-          browser to remove what it keeps there.
+          the profile, its keys, badges and cached posters from the server. A profile without a password asks you
+          to set one first. Clear this site&apos;s data in your browser to remove what it keeps there.
         </p>
       </section>
 
