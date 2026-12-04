@@ -15,7 +15,7 @@ function metaTtlMs(): number {
   return Number.isFinite(sec) && sec > 0 ? sec * 1000 : 6 * 60 * 60 * 1000;
 }
 
-function catalogTtlMs(): number {
+export function catalogTtlMs(): number {
   const sec = Number(process.env.POLIS_CACHE_CATALOG_TTL_SEC ?? "3600");
   return Number.isFinite(sec) && sec > 0 ? sec * 1000 : 60 * 60 * 1000;
 }

@@ -10,6 +10,8 @@ import {
   parseCatalogSkip,
   STREMIO_CATALOG_PAGE_SIZE,
 } from "@/lib/stremio-catalog-extra";
+import { CatalogResumePoints } from "@/lib/catalog-resume-points";
+import { catalogTtlMs } from "@/lib/stremio-response-cache";
 import { isImdbId } from "@/lib/stremio-imdb-id";
 import type { TmdbCredential } from "@/lib/tmdb-auth";
 import { tmdbApiGetResult } from "@/lib/tmdb-api-get";
@@ -29,11 +31,17 @@ export type StremioCatalogMeta = {
 };
 
 const TMDB_DISCOVER_PAGE_SIZE = 20;
-const TMDB_CATALOG_PAGE_SIZE = TMDB_DISCOVER_PAGE_SIZE;
-const TMDB_EXACT_SKIP_LIMIT = 200;
-const TMDB_EXTERNAL_ID_CONCURRENCY = 10;
+const TMDB_CATALOG_PAGE_SIZE = STREMIO_CATALOG_PAGE_SIZE;
+const TMDB_EXACT_SKIP_LIMIT = 500;
+const TMDB_RESUME_POINT_LIMIT = 128;
+const TMDB_RESUME_POINT_MIN_TTL_MS = 6 * 60 * 60 * 1000;
+const TMDB_RESUME_SEEN_LIMIT = 1_000;
+const TMDB_EXTERNAL_ID_CONCURRENCY = 16;
 const TMDB_EXTERNAL_IDS_TTL_SEC = 30 * 24 * 60 * 60;
 const MDBLIST_CATALOG_REVALIDATE_SEC = 600;
+const MDBLIST_RESUME_POINT_LIMIT = 256;
+const MDBLIST_RESUME_POINT_TTL_MS = MDBLIST_CATALOG_REVALIDATE_SEC * 1000;
+const MDBLIST_CURSOR_MAX_LENGTH = 512;
 
 type TmdbTrendingRow = {
   id?: number;
@@ -50,6 +58,28 @@ type TmdbPaged<T> = {
 };
 
 type MdblistListRow = Record<string, unknown>;
+
+type MdblistResumePoint = { listEnded: true } | { listEnded: false; cursor: string };
+
+const mdblistResumePoints = new CatalogResumePoints<MdblistResumePoint>(
+  MDBLIST_RESUME_POINT_LIMIT,
+  MDBLIST_RESUME_POINT_TTL_MS,
+);
+
+function mdblistResumeKey(path: string, credentialFingerprint: string, titlesSent: number): string {
+  return `${path}\0${credentialFingerprint}\0${titlesSent}`;
+}
+
+function mdblistNextPage(payload: unknown): MdblistResumePoint | null {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const pagination = (payload as Record<string, unknown>).pagination;
+  if (!pagination || typeof pagination !== "object") return null;
+  const { has_more: hasMore, next_cursor: nextCursor } = pagination as Record<string, unknown>;
+  if (hasMore === false) return { listEnded: true };
+  if (hasMore !== true) return null;
+  if (typeof nextCursor !== "string" || !nextCursor || nextCursor.length > MDBLIST_CURSOR_MAX_LENGTH) return null;
+  return { listEnded: false, cursor: nextCursor };
+}
 
 function imdbFromMdblistRow(row: MdblistListRow): string | null {
   const ids = row.ids;
@@ -196,6 +226,58 @@ async function tmdbRowToCatalogMeta(params: {
   };
 }
 
+type TmdbWalkCursor = {
+  tmdbPage: number;
+  offsetInPage: number;
+  rowsWalked: number;
+  titlesToSkip: number;
+  seen: Set<string>;
+};
+
+type TmdbResumePoint = {
+  listEnded: boolean;
+  tmdbPage: number;
+  offsetInPage: number;
+  rowsWalked: number;
+  seen: string[];
+};
+
+const tmdbResumePoints = new CatalogResumePoints<TmdbResumePoint>(
+  TMDB_RESUME_POINT_LIMIT,
+  Math.max(TMDB_RESUME_POINT_MIN_TTL_MS, 2 * catalogTtlMs()),
+);
+
+function tmdbResumeKey(path: string, language: string, titlesSent: number): string {
+  return `${path}\0${language}\0${titlesSent}`;
+}
+
+export function clearCatalogResumePoints(): void {
+  tmdbResumePoints.clear();
+  mdblistResumePoints.clear();
+}
+
+function startingTmdbCursor(skip: number, resume: TmdbResumePoint | null): TmdbWalkCursor {
+  if (resume) {
+    return {
+      tmdbPage: resume.tmdbPage,
+      offsetInPage: resume.offsetInPage,
+      rowsWalked: resume.rowsWalked,
+      titlesToSkip: 0,
+      seen: new Set(resume.seen),
+    };
+  }
+  if (skip <= TMDB_EXACT_SKIP_LIMIT) {
+    return { tmdbPage: 1, offsetInPage: 0, rowsWalked: 0, titlesToSkip: skip, seen: new Set() };
+  }
+  return {
+    tmdbPage: Math.floor(skip / TMDB_DISCOVER_PAGE_SIZE) + 1,
+    offsetInPage: skip % TMDB_DISCOVER_PAGE_SIZE,
+    rowsWalked: skip,
+    titlesToSkip: 0,
+    seen: new Set(),
+  };
+}
+
 async function fetchTmdbCatalogMetas(params: {
   def: PolisCatalogDefinition;
   credential: TmdbCredential;
@@ -221,33 +303,39 @@ async function fetchTmdbCatalogMetas(params: {
 
   const metas: StremioCatalogMeta[] = [];
   const isTrendingCatalog = def.provider.list === "trending";
+  let incomplete = false;
+  const markIncomplete = () => {
+    incomplete = true;
+    params.onIncomplete?.();
+  };
   // Clients send skip as the number of titles received; TMDB repeats rows and some lack an IMDb id.
-  const exactSkip = skip <= TMDB_EXACT_SKIP_LIMIT;
-  let titlesToSkip = exactSkip ? skip : 0;
-  let globalOffset = exactSkip ? 0 : skip;
-  let tmdbPage = Math.floor(globalOffset / TMDB_DISCOVER_PAGE_SIZE) + 1;
-  let offsetInPage = globalOffset % TMDB_DISCOVER_PAGE_SIZE;
-  const seen = new Set<string>();
+  const resume = skip > 0 ? tmdbResumePoints.get(tmdbResumeKey(path, language, skip)) : null;
+  if (resume?.listEnded) return metas;
+  const cursor = startingTmdbCursor(skip, resume);
+  let listEnded = false;
 
   while (metas.length < TMDB_CATALOG_PAGE_SIZE) {
     const url = isTrendingCatalog
-      ? tmdbTrendingUrl(stremioType, language, tmdbPage)
+      ? tmdbTrendingUrl(stremioType, language, cursor.tmdbPage)
       : new URL(`https://api.themoviedb.org/3${path}`);
     url.searchParams.set("language", language);
-    url.searchParams.set("page", String(tmdbPage));
+    url.searchParams.set("page", String(cursor.tmdbPage));
 
     const pageResult = await tmdbApiGetResult(
       url,
       credential,
       isTrendingCatalog ? { ttlSec: TMDB_TRENDING_TTL_SEC } : {},
     );
-    if (pageResult.outcome === "unavailable") params.onIncomplete?.();
+    if (pageResult.outcome === "unavailable") markIncomplete();
     const raw = pageResult.value as TmdbPaged<TmdbTrendingRow> | null;
     const rows = raw?.results ?? [];
-    if (!rows.length) break;
+    if (!rows.length) {
+      listEnded = true;
+      break;
+    }
 
-    const slice = rows.slice(offsetInPage);
-    offsetInPage = 0;
+    const slice = rows.slice(cursor.offsetInPage);
+    const rowsWalkedBefore = cursor.rowsWalked;
 
     let failedRows = 0;
     let lastRowError: unknown = null;
@@ -261,9 +349,9 @@ async function fetchTmdbCatalogMetas(params: {
           credential,
           publicBase,
           posterQs,
-          trendRank: isTrendingCatalog ? globalOffset + index + 1 : null,
+          trendRank: isTrendingCatalog ? rowsWalkedBefore + index + 1 : null,
           configId: params.configId,
-          onIncomplete: params.onIncomplete,
+          onIncomplete: markIncomplete,
         }).catch((error: unknown) => {
           failedRows += 1;
           lastRowError = error;
@@ -271,29 +359,48 @@ async function fetchTmdbCatalogMetas(params: {
         }),
     );
     if (failedRows > 0) {
-      params.onIncomplete?.();
+      markIncomplete();
       console.warn(
         `[polis] ${failedRows} of ${slice.length} tmdb catalog rows failed for ${def.id}: ${errorMessageWithout(lastRowError, credentialSecret)}`,
       );
     }
 
-    globalOffset += slice.length;
-
+    let consumed = 0;
     for (const meta of resolved) {
-      if (!meta || seen.has(meta.id)) continue;
-      seen.add(meta.id);
-      if (titlesToSkip > 0) {
-        titlesToSkip -= 1;
+      consumed += 1;
+      if (!meta || cursor.seen.has(meta.id)) continue;
+      cursor.seen.add(meta.id);
+      if (cursor.titlesToSkip > 0) {
+        cursor.titlesToSkip -= 1;
         continue;
       }
       metas.push(meta);
       if (metas.length >= TMDB_CATALOG_PAGE_SIZE) break;
     }
+    cursor.rowsWalked += consumed;
 
-    const totalPages = raw?.total_pages ?? tmdbPage;
-    if (tmdbPage >= totalPages) break;
-    if (rows.length < TMDB_DISCOVER_PAGE_SIZE) break;
-    tmdbPage += 1;
+    if (cursor.offsetInPage + consumed < rows.length) {
+      cursor.offsetInPage += consumed;
+      continue;
+    }
+
+    const totalPages = raw?.total_pages ?? cursor.tmdbPage;
+    if (cursor.tmdbPage >= totalPages || rows.length < TMDB_DISCOVER_PAGE_SIZE) {
+      listEnded = true;
+      break;
+    }
+    cursor.tmdbPage += 1;
+    cursor.offsetInPage = 0;
+  }
+
+  if (!incomplete && metas.length > 0) {
+    tmdbResumePoints.set(tmdbResumeKey(path, language, skip + metas.length), {
+      listEnded,
+      tmdbPage: cursor.tmdbPage,
+      offsetInPage: cursor.offsetInPage,
+      rowsWalked: cursor.rowsWalked,
+      seen: [...cursor.seen].slice(-TMDB_RESUME_SEEN_LIMIT),
+    });
   }
 
   return metas;
@@ -321,8 +428,14 @@ async function fetchMdblistCatalogMetas(params: {
     return [];
   }
 
+  const credentialFingerprint = upstreamCredentialFingerprint(apiKey);
+  const resume = skip > 0 ? mdblistResumePoints.get(mdblistResumeKey(url.pathname, credentialFingerprint, skip)) : null;
+  if (resume?.listEnded) return [];
+  const resumePath = url.pathname;
+
   url.searchParams.set("apikey", apiKey);
-  url.searchParams.set("offset", String(skip));
+  if (resume) url.searchParams.set("cursor", resume.cursor);
+  else url.searchParams.set("offset", String(skip));
   url.searchParams.set("limit", String(STREMIO_CATALOG_PAGE_SIZE));
 
   let payload: unknown;
@@ -330,7 +443,7 @@ async function fetchMdblistCatalogMetas(params: {
     const result = await upstreamGuard.request(
       {
         provider: "mdblist",
-        credentialFingerprint: upstreamCredentialFingerprint(apiKey),
+        credentialFingerprint,
         authFailureCooldown: false,
       },
       () =>
@@ -379,6 +492,11 @@ async function fetchMdblistCatalogMetas(params: {
       poster: posterArtUrl({ publicBase, imdbId, query: posterQs, configId: params.configId }),
       landscapePoster: landscapePosterArtUrl({ publicBase, imdbId, query: posterQs, configId: params.configId }),
     });
+  }
+
+  const nextPage = mdblistNextPage(payload);
+  if (nextPage && (metas.length > 0 || nextPage.listEnded)) {
+    mdblistResumePoints.set(mdblistResumeKey(resumePath, credentialFingerprint, skip + metas.length), nextPage);
   }
 
   return metas;
