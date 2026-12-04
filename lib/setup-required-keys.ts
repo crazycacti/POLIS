@@ -13,9 +13,11 @@ export function hasRequiredSetupKeys(params: {
   hasServerMdblist: boolean;
   hasProfileMdblist: boolean;
   mdblistInput: string;
+  needsMdblist: boolean;
 }): boolean {
   return (
     hasTmdbCredential(params.hasServerTmdb || params.hasProfileTmdb, params.tmdbInput) &&
-    hasMdblistCredential(params.hasServerMdblist || params.hasProfileMdblist, params.mdblistInput)
+    (!params.needsMdblist ||
+      hasMdblistCredential(params.hasServerMdblist || params.hasProfileMdblist, params.mdblistInput))
   );
 }

@@ -14,22 +14,21 @@ type ApiKeyRowDef = {
   placeholder: string;
 };
 
-const REQUIRED_KEYS: ApiKeyRowDef[] = [
-  {
-    id: "tmdb",
-    label: "TMDB",
-    href: "https://www.themoviedb.org/settings/api",
-    placeholder: "v3 API key or read access token",
-  },
-  {
-    id: "mdblist",
-    label: "MDBList",
-    href: "https://mdblist.com/preferences/",
-    placeholder: "MDBList API key",
-  },
-];
+const TMDB_KEY: ApiKeyRowDef = {
+  id: "tmdb",
+  label: "TMDB",
+  href: "https://www.themoviedb.org/settings/api",
+  placeholder: "v3 API key or read access token",
+};
 
-const OPTIONAL_KEYS: ApiKeyRowDef[] = [
+const MDBLIST_KEY: ApiKeyRowDef = {
+  id: "mdblist",
+  label: "MDBList",
+  href: "https://mdblist.com/preferences/",
+  placeholder: "MDBList API key",
+};
+
+const ART_SOURCE_KEYS: ApiKeyRowDef[] = [
   {
     id: "fanart",
     label: "Fanart.tv",
@@ -313,7 +312,10 @@ export function SetupApiKeysPanel(props: {
   keys: Record<ApiKeyProvider, ApiKeyRowSource>;
   onSave: (id: ApiKeyProvider, value: string) => void;
   onRemove: (id: ApiKeyProvider) => void;
+  mdblistRequired: boolean;
 }) {
+  const requiredRows = props.mdblistRequired ? [TMDB_KEY, MDBLIST_KEY] : [TMDB_KEY];
+  const optionalRows = props.mdblistRequired ? ART_SOURCE_KEYS : [MDBLIST_KEY, ...ART_SOURCE_KEYS];
   return (
     <section aria-labelledby="api-keys-heading" className="mb-10">
       <h2 className="mb-4 text-lg font-semibold text-white" id="api-keys-heading">
@@ -323,15 +325,15 @@ export function SetupApiKeysPanel(props: {
         keys={props.keys}
         onRemove={props.onRemove}
         onSave={props.onSave}
-        rows={REQUIRED_KEYS}
+        rows={requiredRows}
         title="Required"
       />
       <ApiKeyGroup
         keys={props.keys}
         onRemove={props.onRemove}
         onSave={props.onSave}
-        rows={OPTIONAL_KEYS}
-        title="Optional art sources"
+        rows={optionalRows}
+        title="Optional"
       />
     </section>
   );

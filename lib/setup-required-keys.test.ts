@@ -9,6 +9,7 @@ const none = {
   hasServerMdblist: false,
   hasProfileMdblist: false,
   mdblistInput: "",
+  needsMdblist: true,
 };
 
 describe("hasRequiredSetupKeys", () => {
@@ -27,5 +28,10 @@ describe("hasRequiredSetupKeys", () => {
     expect(
       hasRequiredSetupKeys({ ...none, hasProfileTmdb: true, mdblistInput: "browser-key" }),
     ).toBe(true);
+  });
+
+  test("needs only TMDB when the look and catalogs do not use MDBList", () => {
+    expect(hasRequiredSetupKeys({ ...none, tmdbInput: "a".repeat(32), needsMdblist: false })).toBe(true);
+    expect(hasRequiredSetupKeys({ ...none, needsMdblist: false })).toBe(false);
   });
 });

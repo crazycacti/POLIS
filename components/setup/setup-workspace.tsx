@@ -49,7 +49,7 @@ import {
   POSTER_ARTWORK_MOVIE_UI_OPTIONS,
   POSTER_ARTWORK_UI_OPTIONS,
 } from "@/lib/artwork-source-ui";
-import { hasMdblistCredential } from "@/lib/overlay-requirements";
+import { catalogsUseMdblist, hasMdblistCredential, overlayUsesMdblist } from "@/lib/overlay-requirements";
 import { hasRequiredSetupKeys, hasTmdbCredential } from "@/lib/setup-required-keys";
 import { POLIS_RENDERER_REVISION } from "@/lib/polis-renderer";
 import { inferTmdbCredentialParams } from "@/lib/tmdb-credential-infer";
@@ -385,6 +385,7 @@ export function SetupWorkspace(props: {
   const hasProfileMdblist = configExists && configHasMdblistKey && !profileKeyRemovals.mdblist;
   // Watchlist and list catalogs never fall back to the server key (see resolvePolisIntegratorAuth).
   const hasCatalogMdblist = Boolean(browserArtworkKeys.mdblistApiKey) || hasProfileMdblist;
+  const needsMdblist = overlayUsesMdblist(overlay) || catalogsUseMdblist(selectedCatalogs);
   const hasRequiredKeys = useMemo(
     () =>
       hasRequiredSetupKeys({
@@ -394,11 +395,13 @@ export function SetupWorkspace(props: {
         hasServerMdblist: props.hasServerMdblist,
         hasProfileMdblist,
         mdblistInput: mdblistInput,
+        needsMdblist,
       }),
     [
       hasProfileMdblist,
       hasProfileTmdb,
       mdblistInput,
+      needsMdblist,
       props.hasServerMdblist,
       props.hasServerTmdb,
       secretInput,
@@ -410,9 +413,9 @@ export function SetupWorkspace(props: {
   const missingKeyNames = useMemo(() => {
     const missing: string[] = [];
     if (!hasInstallTmdb) missing.push("TMDB");
-    if (!hasInstallMdblist) missing.push("MDBList");
+    if (needsMdblist && !hasInstallMdblist) missing.push("MDBList");
     return missing;
-  }, [hasInstallMdblist, hasInstallTmdb]);
+  }, [hasInstallMdblist, hasInstallTmdb, needsMdblist]);
 
   const keysMissingReason = useMemo(() => {
     if (hasRequiredKeys) return null;
@@ -422,10 +425,15 @@ export function SetupWorkspace(props: {
     return "Add TMDB and MDBList keys to save";
   }, [hasRequiredKeys, missingKeyNames]);
 
+  const lookNeedsMissingMdblist =
+    missingKeyNames.includes("MDBList") && overlayUsesMdblist(overlay);
   const overlayKeysMessage = useMemo(() => {
-    if (hasRequiredKeys) return null;
-    return "TMDB and MDBList are both required for poster overlays. TMDB provides the poster and title details; MDBList provides ratings, trend labels, quality badges, and age labels. Add both keys on the API keys tab.";
-  }, [hasRequiredKeys]);
+    const tmdbPart = missingKeyNames.includes("TMDB") ? "Posters need a TMDB key." : "";
+    const mdblistPart = lookNeedsMissingMdblist
+      ? "This look takes ratings and labels from MDBList. Add an MDBList key, or use TMDB scores only."
+      : "";
+    return [tmdbPart, mdblistPart].filter(Boolean).join(" ") || null;
+  }, [missingKeyNames, lookNeedsMissingMdblist]);
 
   useEffect(() => {
     if (!catalogsHydrated || !overlaySettled) return;
@@ -924,7 +932,11 @@ export function SetupWorkspace(props: {
       <SetupTabs active={tab} onChange={setTab} />
 
       {tab === "style" && overlayKeysMessage ? (
-        <KeysRequiredNotice message={overlayKeysMessage} onGoToKeys={() => setTab("keys")} />
+        <KeysRequiredNotice
+          message={overlayKeysMessage}
+          onGoToKeys={() => setTab("keys")}
+          onUseTmdbOnly={lookNeedsMissingMdblist ? () => changeOverlay(withoutMdblistParts) : undefined}
+        />
       ) : null}
 
       {tab === "style" && artworkNotice ? (
@@ -1071,6 +1083,7 @@ export function SetupWorkspace(props: {
             fanart: { browserValue: fanartInput, hasServer: props.hasServerFanart, hasProfile: false },
             tvdb: { browserValue: tvdbInput, hasServer: props.hasServerTvdb, hasProfile: false },
           }}
+          mdblistRequired={needsMdblist}
           onRemove={removeKey}
           onSave={saveBrowserKey}
         />
@@ -1116,13 +1129,38 @@ export function SetupWorkspace(props: {
   );
 }
 
-function KeysRequiredNotice(props: { message: string; onGoToKeys: () => void }) {
+function withoutMdblistParts(overlay: PosterOverlayQuery): PosterOverlayQuery {
+  return {
+    ...overlay,
+    trendTags: false,
+    qualityTags: false,
+    ageRating: false,
+    ratingSource: "tmdb",
+    ratingBadges: overlay.ratingBadges
+      .split(",")
+      .filter((source) => source === "tmdb")
+      .join(","),
+  };
+}
+
+function KeysRequiredNotice(props: {
+  message: string;
+  onGoToKeys: () => void;
+  onUseTmdbOnly?: () => void;
+}) {
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3">
       <p className="min-w-0 flex-1 text-sm text-amber-100/95">{props.message}</p>
-      <button className="polis-btn-secondary" onClick={props.onGoToKeys} type="button">
-        Go to API keys
-      </button>
+      <div className="flex flex-wrap gap-2">
+        {props.onUseTmdbOnly ? (
+          <button className="polis-btn-secondary" onClick={props.onUseTmdbOnly} type="button">
+            Use TMDB only
+          </button>
+        ) : null}
+        <button className="polis-btn-secondary" onClick={props.onGoToKeys} type="button">
+          Go to API keys
+        </button>
+      </div>
     </div>
   );
 }
