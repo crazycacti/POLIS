@@ -44,7 +44,7 @@ function lookup(imdbId: string, apiKey: string, serverKeyProfile: string | null 
 
 async function seedStale(imdbId: string) {
   const day = 24 * 60 * 60 * 1000;
-  await writePolisDiskJson("api/mdblist", "g", ["media-v2", "movie", imdbId].join("\0"), {
+  await writePolisDiskJson("api/mdblist", "g", ["media-v3", "movie", imdbId].join("\0"), {
     at: Date.now() - 2 * day,
     value: {
       info: { ratings: { imdb: 6.1 }, releaseDate: null, status: null, keywordNames: [], certification: null, filenames: [] },

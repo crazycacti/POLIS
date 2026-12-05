@@ -135,8 +135,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_MDBLIST_TTL_SEC = 24 * 60 * 60;
 const MDBLIST_MISSING_TTL_MS = DAY_MS;
 const MDBLIST_LEGACY_TIMEOUT_MS = 15_000;
-const MDBLIST_MEDIA_CACHE_VERSION = "media-v2";
-const MDBLIST_LEGACY_CACHE_VERSION = "legacy-v1";
+const MDBLIST_MEDIA_CACHE_VERSION = "media-v3";
+const MDBLIST_LEGACY_CACHE_VERSION = "legacy-v2";
 
 function mdblistTtlMs(): number {
   return (polisEnvPositiveInt("POLIS_CACHE_MDBLIST_TTL_SEC") ?? DEFAULT_MDBLIST_TTL_SEC) * 1000;

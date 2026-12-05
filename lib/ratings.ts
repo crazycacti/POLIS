@@ -26,6 +26,7 @@ const SOURCE_ALIASES: Record<string, RatingSource> = {
   rt: "tomatoes",
   tomatoesaudience: "tomatoesaudience",
   rtaudience: "tomatoesaudience",
+  popcorn: "tomatoesaudience",
   metacritic: "metacritic",
   mc: "metacritic",
   metacriticuser: "metacriticuser",
@@ -65,13 +66,15 @@ const PERCENT_SOURCES = new Set<RatingSource>([
   "mdblist",
 ]);
 
+const MDBLIST_PERCENT_SOURCES = new Set<RatingSource>([...PERCENT_SOURCES, "tmdb"]);
+
 function clampTen(value: number): number {
   return Math.min(10, Math.max(0, value));
 }
 
 export function scoreToTenScale(source: RatingSource, value: number): number {
   if (!Number.isFinite(value)) return value;
-  if (PERCENT_SOURCES.has(source)) return clampTen(value / 10);
+  if (MDBLIST_PERCENT_SOURCES.has(source)) return clampTen(value / 10);
 
   switch (source) {
     case "letterboxd":
@@ -126,13 +129,17 @@ export function mergeRatingScores(
   return merged;
 }
 
+const AGGREGATE_SOURCES = new Set<RatingSource>(["average", "mdblist"]);
+
 export function computeAverageScore(scores: RatingScores): number | null {
-  const entries = Object.entries(scores).filter(
-    ([k, v]) => k !== "average" && typeof v === "number" && Number.isFinite(v),
-  ) as [RatingSource, number][];
-  if (entries.length === 0) return null;
-  const sum = entries.reduce((acc, [, value]) => acc + clampTen(value), 0);
-  return sum / entries.length;
+  const values: number[] = [];
+  for (const [source, value] of Object.entries(scores) as [RatingSource, number | undefined][]) {
+    if (AGGREGATE_SOURCES.has(source) || value == null || !Number.isFinite(value)) continue;
+    values.push(clampTen(value));
+  }
+  if (values.length > 0) return values.reduce((sum, value) => sum + value, 0) / values.length;
+  const aggregate = scores.mdblist;
+  return aggregate != null && Number.isFinite(aggregate) ? clampTen(aggregate) : null;
 }
 
 export function formatRatingLabel(value: number, style: "min" | "score"): string {

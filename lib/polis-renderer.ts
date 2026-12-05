@@ -1,6 +1,6 @@
-export const POLIS_ADDON_VERSION = "0.1.20";
+export const POLIS_ADDON_VERSION = "0.1.21";
 
-export const POLIS_RENDERER_REVISION = 76;
+export const POLIS_RENDERER_REVISION = 77;
 
 export const POLIS_ARTWORK_CACHE_GENERATION = 1;
 export const POLIS_STREMIO_CACHE_GENERATION = 4;
