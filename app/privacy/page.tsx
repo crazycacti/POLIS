@@ -40,10 +40,10 @@ export default function PrivacyPage() {
           title being looked up and the key, from the server, not your IP address or browser details.
         </p>
         <p className={textClass}>
-          Some images in title details load straight from other services. Cast photos and most episode stills come
-          from TMDB (image.tmdb.org), and other episode stills from Stremio (episodes.metahub.space). Your player
-          fetches these itself, so those services see your IP address and the image it asks for. If you turn on
-          episode thumbnails, POLIS loads those stills for your player.
+          POLIS loads cast photos for your player. Episode stills load straight from TMDB (image.tmdb.org) or
+          MetaHub (episodes.metahub.space), so those services see your IP address and the image your player asks
+          for. If you turn on episode thumbnails, POLIS loads those stills too, and your player goes to TMDB or
+          MetaHub only when POLIS cannot reach them.
         </p>
       </section>
 
