@@ -27,6 +27,13 @@ export function PageFooter() {
           </a>
           .
         </p>
+        <p>
+          Artwork provided by{" "}
+          <a className={linkClass} href="https://fanart.tv" rel="noopener noreferrer" target="_blank">
+            Fanart.tv
+          </a>
+          .
+        </p>
         <p className="mt-2">
           <a className={linkClass} href="/privacy">
             Privacy
