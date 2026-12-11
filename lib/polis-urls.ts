@@ -1,6 +1,7 @@
 import { mergePosterQueryForAiometadataPattern } from "@/lib/integrator-auth";
 import type { PosterOverlayQuery } from "@/lib/poster-query";
 import { serializePosterQuery } from "@/lib/poster-query";
+import { castPhotoFileFromProfilePath } from "@/lib/tmdb-cast-photo-path";
 
 export function normalizePublicBase(base: string): string {
   return base.trim().replace(/\/$/, "");
@@ -73,6 +74,11 @@ export function episodeArtUrl(params: {
 }): string {
   const b = normalizePublicBase(params.publicBase);
   return `${b}/${params.configId}/episode/imdb/${params.imdbId}/${params.season}/${params.episode}.jpg?v=${params.version}`;
+}
+
+export function castPhotoArtUrl(publicBase: string, profilePath: string): string | null {
+  const file = castPhotoFileFromProfilePath(profilePath);
+  return file ? `${normalizePublicBase(publicBase)}/cast/tmdb/${file}` : null;
 }
 
 export function logoArtUrl(publicBase: string, imdbId: string, configId?: string | null): string {

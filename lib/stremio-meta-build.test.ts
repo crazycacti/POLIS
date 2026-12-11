@@ -58,15 +58,23 @@ describe("buildStremioMetaRecord", () => {
     expect(meta.logo).toBeUndefined();
   });
 
-  test("adds cast photos and characters while keeping plain cast names", () => {
+  test("serves cast photos through POLIS and keeps plain cast names", () => {
     const meta = buildStremioMetaRecord(resolvedTitle(), "https://polis.test", undefined, undefined);
     expect(meta.cast).toEqual(["Lead", "Second"]);
     expect(meta.app_extras).toEqual({
       cast: [
-        { name: "Lead", character: "Hero", photo: "https://image.tmdb.org/t/p/w185/lead.jpg" },
+        { name: "Lead", character: "Hero", photo: "https://polis.test/cast/tmdb/lead.jpg" },
         { name: "Second" },
       ],
     });
+  });
+
+  test("leaves out a cast photo whose path is not a plain TMDB file name", () => {
+    const resolved = resolvedTitle();
+    resolved.castMembers = [{ name: "Odd", character: null, profilePath: "/../etc/passwd.jpg" }];
+    const meta = buildStremioMetaRecord(resolved, "https://polis.test", undefined, undefined);
+    expect(meta.app_extras).toEqual({ cast: [{ name: "Odd" }] });
+    expect(JSON.stringify(meta)).not.toContain("image.tmdb.org");
   });
 
   test("does not label the TMDB vote average as an IMDb rating", () => {

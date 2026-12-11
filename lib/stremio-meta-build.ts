@@ -1,11 +1,9 @@
 import { mergePosterQueryWithIntegratorAuth } from "@/lib/integrator-auth";
 import { episodeOverlayVersion } from "@/lib/episode-overlay";
 import { defaultPosterQueryString, parsePosterOverlayQuery, posterShapeFromQuery } from "@/lib/poster-query";
-import { backdropArtUrl, episodeArtUrl, landscapePosterArtUrl, logoArtUrl, posterArtUrl } from "@/lib/polis-urls";
+import { backdropArtUrl, castPhotoArtUrl, episodeArtUrl, landscapePosterArtUrl, logoArtUrl, posterArtUrl } from "@/lib/polis-urls";
 import type { StremioMetaVideo } from "@/lib/tmdb-series-videos";
 import type { ResolvedTitle } from "@/lib/tmdb-resolve";
-
-const TMDB_PROFILE_BASE_URL = "https://image.tmdb.org/t/p/w185";
 
 function formatRuntimeLabel(minutes: number | null): string | undefined {
   if (minutes == null || minutes <= 0) return undefined;
@@ -151,11 +149,14 @@ export function buildStremioMetaRecord(
     out.background = backdropArtUrl(publicBase, resolved.imdbId, configId);
   }
 
-  const appCast = resolved.castMembers.map((member) => ({
-    name: member.name,
-    ...(member.character ? { character: member.character } : {}),
-    ...(member.profilePath ? { photo: `${TMDB_PROFILE_BASE_URL}${member.profilePath}` } : {}),
-  }));
+  const appCast = resolved.castMembers.map((member) => {
+    const photo = member.profilePath ? castPhotoArtUrl(publicBase, member.profilePath) : null;
+    return {
+      name: member.name,
+      ...(member.character ? { character: member.character } : {}),
+      ...(photo ? { photo } : {}),
+    };
+  });
   if (appCast.length > 0) {
     out.app_extras = { cast: appCast };
   }
