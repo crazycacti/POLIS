@@ -6,11 +6,7 @@ import { encodePosterImage, INTERMEDIATE_PNG } from "@/lib/poster-encode";
 import { normalizeGenreLabel } from "@/lib/poster-footer-pill";
 import { regionBadgeBackground } from "@/lib/poster-overlay-colors";
 import { preparePosterLogoRaster, type PrefetchedPosterLogo } from "@/lib/poster-logo-on-poster";
-import {
-  loadMarkGlyph,
-  normalizeQualityMarkIds,
-  type QualityMarkId,
-} from "@/lib/poster-quality-marks";
+import { normalizeQualityMarkIds, type QualityMarkId } from "@/lib/poster-quality-marks";
 import type { PosterOverlayQuery, ShadeLevel } from "@/lib/poster-query";
 import { loadRatingLogo } from "@/lib/rating-logos";
 import {
@@ -37,12 +33,12 @@ const FOOTER_GAP = 0.04;
 export const TOP_ITEM_GAP = 0.5;
 const TOP_ROW_MIN_SCALE = 0.75;
 const TOP_ROW_SCALE_STEP = 0.05;
-const DOLBY_GLYPH_HEIGHT = 0.9;
 
-const MARK_TEXT: Partial<Record<QualityMarkId, string>> = {
+const MARK_TEXT: Record<QualityMarkId, string> = {
   "4k": "4K",
   "1080p": "1080p",
   "720p": "720p",
+  dolby: "DOLBY",
   hdr: "HDR",
 };
 const MARK_ORDER: QualityMarkId[] = ["4k", "1080p", "720p", "dolby", "hdr"];
@@ -452,12 +448,7 @@ export async function buildTopItems(
   for (const id of MARK_ORDER) {
     if (!markIds.includes(id)) continue;
     const text = MARK_TEXT[id];
-    if (text) {
-      items.push({ kind: "text", text, width: measureSoftText(text, fs, 600) });
-      continue;
-    }
-    const glyph = await loadMarkGlyph(id, fs * DOLBY_GLYPH_HEIGHT);
-    if (glyph) items.push({ kind: "glyph", buf: glyph.buf, width: glyph.width, height: glyph.height });
+    items.push({ kind: "text", text, width: measureSoftText(text, fs, 600) });
   }
   if (ageLabel) items.push({ kind: "text", text: ageLabel, width: measureSoftText(ageLabel, fs, 600) });
   return items;

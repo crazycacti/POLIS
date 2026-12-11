@@ -87,16 +87,10 @@ export function qualityMarkIdsFromFlags(flags: QualityFlags): QualityMarkId[] {
 
 const MARK_FONT_REF = 44;
 
-function markTargetHeight(canvasW: number, id: QualityMarkId, markSize: number): number {
+function markTargetHeight(canvasW: number, markSize: number): number {
   const scale = markSize / MARK_FONT_REF;
   const base = Math.round(canvasW * 0.078 * scale);
-  if (id === "dolby") {
-    return clamp(Math.round(base * 0.58), 18, 28);
-  }
-  if (id === "4k" || id === "1080p" || id === "720p" || id === "hdr") {
-    return clamp(base, 28, 52);
-  }
-  return clamp(Math.round(base * 0.95), 24, 46);
+  return clamp(base, 28, 52);
 }
 
 function clamp(n: number, min: number, max: number): number {
@@ -141,16 +135,8 @@ async function prepareRawMarkTile(
       ? Buffer.from(wrapSvgWithOverlayFont(asset.toString("utf8")), "utf8")
       : asset;
 
-  const targetH = Math.min(markTargetHeight(canvasW, id, markSize), rowH);
+  const targetH = Math.min(markTargetHeight(canvasW, markSize), rowH);
   let buf = await sharp(rasterInput).resize({ height: targetH, fit: "inside" }).png().toBuffer();
-
-  if (id === "dolby") {
-    const meta = await sharp(buf).metadata();
-    const maxW = Math.round(canvasW * 0.28);
-    if ((meta.width ?? 0) > maxW) {
-      buf = await sharp(buf).resize({ width: maxW, fit: "inside" }).png().toBuffer();
-    }
-  }
 
   try {
     buf = await sharp(buf).trim().toBuffer();
@@ -223,20 +209,4 @@ export async function compositeTopRightCluster(
   }
 
   return sharp(baseBuf).composite(layers).toBuffer();
-}
-
-export async function loadMarkGlyph(
-  id: QualityMarkId,
-  height: number,
-): Promise<{ buf: Buffer; width: number; height: number } | null> {
-  const asset = await loadMarkAsset(id);
-  if (!asset) return null;
-  const input =
-    asset[0] === 0x3c ? Buffer.from(wrapSvgWithOverlayFont(asset.toString("utf8")), "utf8") : asset;
-  let buf = await sharp(input).resize({ height: Math.max(1, Math.round(height)), fit: "inside" }).png().toBuffer();
-  try {
-    buf = await sharp(buf).trim().toBuffer();
-  } catch {}
-  const meta = await sharp(buf).metadata();
-  return { buf, width: meta.width ?? height, height: meta.height ?? height };
 }
