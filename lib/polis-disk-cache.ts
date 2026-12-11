@@ -13,9 +13,11 @@ const DEFAULT_CACHE_MAX_AGE_DAYS = 45;
 const DEFAULT_ARTWORK_TTL_SEC = 7 * 24 * 60 * 60;
 const CACHE_SWEEP_INTERVAL_MS = 15 * 60 * 1000;
 const TEMP_SUFFIX = ".tmp";
+const WRITE_WARN_INTERVAL_MS = 10 * 60 * 1000;
 
 let lastSweepAt = 0;
 let sweepInFlight: Promise<void> | null = null;
+const writeWarnedAt = new Map<string, number>();
 
 export function polisArtworkDiskTtlMs(): number {
   return (polisEnvPositiveInt("POLIS_CACHE_ARTWORK_TTL_SEC") ?? DEFAULT_ARTWORK_TTL_SEC) * 1000;
@@ -80,6 +82,31 @@ export async function writePolisDiskBytes(
   await ensureParent(file);
   await replaceFile(file, (temp) => writeFile(temp, data));
   scheduleCacheSweep();
+}
+
+export function storePolisDiskBytesInBackground(
+  namespace: string,
+  scope: string,
+  cacheKey: string,
+  ext: string,
+  data: Buffer,
+): Promise<void> {
+  return writePolisDiskBytes(namespace, scope, cacheKey, ext, data).catch((error: unknown) =>
+    warnDiskWriteFailure(namespace, error),
+  );
+}
+
+function warnDiskWriteFailure(namespace: string, error: unknown): void {
+  const now = Date.now();
+  const last = writeWarnedAt.get(namespace);
+  if (last != null && now - last < WRITE_WARN_INTERVAL_MS) return;
+  writeWarnedAt.set(namespace, now);
+  console.warn(`[polis] ${namespace} cache write failed: ${diskErrorCode(error)}`);
+}
+
+function diskErrorCode(error: unknown): string {
+  if (error instanceof Error && "code" in error && typeof error.code === "string") return error.code;
+  return "unknown error";
 }
 
 // Readers stream cache files while background refreshes rewrite them, so a file is only ever swapped in whole.

@@ -12,7 +12,7 @@ import {
   polisArtworkDiskTtlMs,
   readPolisDiskBytes,
   resolvePolisDiskCachePath,
-  writePolisDiskBytes,
+  storePolisDiskBytesInBackground,
 } from "@/lib/polis-disk-cache";
 import { polisEnvPositiveInt } from "@/lib/polis-env-int";
 import { withPolisRenderLimit } from "@/lib/polis-render-limit";
@@ -248,7 +248,7 @@ export async function getPosterBaseBufferCached(params: {
     if (!base) return null;
     if (base.degraded) return base;
     const ext = base.textless ? TEXTLESS_BASE_EXT : BASE_EXT;
-    void writePolisDiskBytes("poster-base", scope, cacheKey, ext, base.buffer).catch(() => {});
+    void storePolisDiskBytesInBackground("poster-base", scope, cacheKey, ext, base.buffer);
     rememberInMemory(cacheKey, base);
     return base;
   });

@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, rm, stat, utimes } from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -12,6 +12,7 @@ import {
   purgePolisConfigDiskCache,
   readPolisDiskBytes,
   resolvePolisDiskCachePath,
+  storePolisDiskBytesInBackground,
   sweepPolisDiskCache,
   writePolisDiskBytes,
 } from "@/lib/polis-disk-cache";
@@ -107,5 +108,21 @@ describe("polis disk cache", () => {
     expect((await sweepPolisDiskCache()).removed).toBe(1);
     expect(await resolveDemoRenderDiskCachePath("old-demo")).toBeNull();
     expect(await resolveDemoRenderDiskCachePath("new-demo")).not.toBeNull();
+  });
+
+  test("a failed background write logs the error code once without the profile scope", async () => {
+    const blocker = path.join(root, "not-a-dir");
+    await writeFile(blocker, "x");
+    process.env.POLIS_CACHE_DIR = blocker;
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await storePolisDiskBytesInBackground("episode-write-test", "c/profile-secret", "k", ".jpg", Buffer.from("a"));
+      await storePolisDiskBytesInBackground("episode-write-test", "c/profile-secret", "k", ".jpg", Buffer.from("b"));
+      expect(warn).toHaveBeenCalledTimes(1);
+      const message = String(warn.mock.calls[0]?.[0]);
+      expect(message).toBe("[polis] episode-write-test cache write failed: ENOTDIR");
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

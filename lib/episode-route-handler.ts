@@ -8,7 +8,7 @@ import { episodeLabels, isNewEpisode, parseEpisodeParts, type EpisodeLabels } fr
 import { episodeThumbnailUrl } from "@/lib/episode-thumbnail";
 import { polisCacheScope } from "@/lib/polis-cache-path";
 import { getPolisConfig } from "@/lib/polis-config-store";
-import { polisArtworkDiskTtlMs, readPolisDiskBytes, writePolisDiskBytes } from "@/lib/polis-disk-cache";
+import { polisArtworkDiskTtlMs, readPolisDiskBytes, storePolisDiskBytesInBackground } from "@/lib/polis-disk-cache";
 import { withPolisRenderLimit } from "@/lib/polis-render-limit";
 import { POLIS_RENDERER_REVISION } from "@/lib/polis-renderer";
 import { polisSingleflight } from "@/lib/polis-singleflight";
@@ -88,7 +88,7 @@ async function renderOrRead(params: {
       look: params.overlay,
       cpuStage: withPolisRenderLimit,
     });
-    void writePolisDiskBytes(EPISODE_NAMESPACE, scope, cacheKey, ".jpg", jpeg).catch(() => {});
+    void storePolisDiskBytesInBackground(EPISODE_NAMESPACE, scope, cacheKey, ".jpg", jpeg);
     return jpeg;
   });
 }

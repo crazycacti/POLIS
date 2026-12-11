@@ -4,7 +4,7 @@ import {
   polisArtworkDiskTtlMs,
   readPolisDiskBytes,
   resolvePolisDiskCachePath,
-  writePolisDiskBytes,
+  storePolisDiskBytesInBackground,
 } from "@/lib/polis-disk-cache";
 import { withPolisRenderLimit } from "@/lib/polis-render-limit";
 import { polisSingleflight } from "@/lib/polis-singleflight";
@@ -57,7 +57,7 @@ export async function renderBackdropJpegCached(
 
     const jpeg = await renderBackdropJpeg(backdropPath, withPolisRenderLimit);
     if (!jpeg) return null;
-    void writePolisDiskBytes("backdrop", scope, cacheKey, ".jpg", jpeg).catch(() => {});
+    void storePolisDiskBytesInBackground("backdrop", scope, cacheKey, ".jpg", jpeg);
     return jpeg;
   });
 }
@@ -80,7 +80,7 @@ export async function renderLogoPngCached(
 
     const png = await renderLogoPng(logoPath, "original", withPolisRenderLimit);
     if (!png) return null;
-    void writePolisDiskBytes("logo", scope, cacheKey, ".png", png).catch(() => {});
+    void storePolisDiskBytesInBackground("logo", scope, cacheKey, ".png", png);
     return png;
   });
 }
