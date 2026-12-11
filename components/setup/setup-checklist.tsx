@@ -21,7 +21,7 @@ export function SetupChecklist(props: {
 }) {
   const items: ChecklistItem[] = [
     { tab: "keys", label: "API keys", detail: props.keysDetail, done: props.keysDone },
-    { tab: "style", label: "Look", detail: props.lookName, done: props.lookDone },
+    { tab: "style", label: "Overlays", detail: props.lookName, done: props.lookDone },
     {
       tab: "catalogs",
       label: "Catalogs",

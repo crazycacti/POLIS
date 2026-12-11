@@ -3,9 +3,9 @@
 export type SetupTab = "style" | "catalogs" | "keys";
 
 const TABS: { id: SetupTab; label: string }[] = [
+  { id: "keys", label: "API keys" },
   { id: "style", label: "Overlays" },
   { id: "catalogs", label: "Catalogs" },
-  { id: "keys", label: "API keys" },
 ];
 
 export function SetupTabs(props: { active: SetupTab; onChange: (tab: SetupTab) => void }) {
