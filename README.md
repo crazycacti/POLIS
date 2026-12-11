@@ -215,3 +215,5 @@ Inspired by the Better Posters addon.
 ## License
 
 [MIT](LICENSE)
+
+Artwork under public/demo-art, public/demo-posters and docs/images, and the third-party logos under public/rating-logos and public/legal, belong to their owners and are not covered by the MIT license.
