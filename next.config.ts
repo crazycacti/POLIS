@@ -21,6 +21,7 @@ const nextConfig: NextConfig = {
     // Profile ids in these paths act as access tokens, so they must never leave in a Referer header.
     const noReferrer = [{ key: "Referrer-Policy", value: "no-referrer" }];
     return [
+      { source: "/:path*", headers: [{ key: "X-Content-Type-Options", value: "nosniff" }] },
       { source: "/:configId([A-Za-z0-9_-]{12,48})/:path*", headers: noReferrer },
       { source: "/api/config/:path*", headers: noReferrer },
     ];
