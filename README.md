@@ -12,7 +12,7 @@ Poster overlays for Stremio, Aurora Media Center and AIOMetadata: ratings, trend
 
 | Configure | Landscape |
 | --- | --- |
-| <img src="docs/images/configure.jpg" alt="The configure page with look presets, poster parts and a live preview of The Odyssey"> | <img src="docs/images/landscape.jpg" alt="The configure page previewing a landscape backdrop with logo, score and trend tag"> |
+| <img src="docs/images/configure.jpg" alt="The configure page with look presets, poster parts and a live preview of Avengers: Doomsday"> | <img src="docs/images/landscape.jpg" alt="The configure page previewing a landscape backdrop with logo, score and trend tag"> |
 
 | Catalogs | Phone |
 | --- | --- |
