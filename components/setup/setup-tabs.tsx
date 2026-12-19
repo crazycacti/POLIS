@@ -8,7 +8,7 @@ const TABS: { id: SetupTab; label: string }[] = [
   { id: "catalogs", label: "Catalogs" },
 ];
 
-export function SetupTabs(props: { active: SetupTab; onChange: (tab: SetupTab) => void }) {
+export function SetupTabs(props: { active: SetupTab | null; onChange: (tab: SetupTab) => void }) {
   return (
     <nav
       aria-label="Setup sections"

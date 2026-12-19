@@ -147,6 +147,7 @@ export function SetupWorkspace(props: {
   pageHint?: string;
 }) {
   const [tab, setTab] = useState<SetupTab>("style");
+  const tabChosen = useRef(false);
   const [openPosterPart, setOpenPosterPart] = useState<PosterPart | null>(null);
   const [overlay, setOverlay] = useState(props.initialOverlay);
   const [imdbPreview, setImdbPreview] = useState("tt12042730");
@@ -440,9 +441,16 @@ export function SetupWorkspace(props: {
 
     if (!setupHydrated) {
       setSetupHydrated(true);
-      if (!hasRequiredKeys) setTab("keys");
+      if (!hasRequiredKeys && !tabChosen.current) setTab("keys");
     }
   }, [catalogsHydrated, overlaySettled, setupHydrated, hasRequiredKeys]);
+
+  const activeTab: SetupTab | null = setupHydrated ? tab : null;
+
+  function chooseTab(next: SetupTab) {
+    tabChosen.current = true;
+    setTab(next);
+  }
 
   const artworkKeys: ArtworkKeyAvailability = useMemo(
     () => ({
@@ -937,13 +945,15 @@ export function SetupWorkspace(props: {
           keysDone={hasRequiredKeys}
           lookDone={configExists || lookTouched}
           lookName={starterLookName}
-          onSelect={setTab}
+          onSelect={chooseTab}
         />
       ) : null}
 
-      <SetupTabs active={tab} onChange={setTab} />
+      <SetupTabs active={activeTab} onChange={chooseTab} />
 
-      {tab === "style" && overlayKeysMessage ? (
+      {activeTab === null ? <div aria-busy="true" className="min-h-[60vh]" /> : null}
+
+      {activeTab === "style" && overlayKeysMessage ? (
         <KeysRequiredNotice
           message={overlayKeysMessage}
           onGoToKeys={() => setTab("keys")}
@@ -951,11 +961,11 @@ export function SetupWorkspace(props: {
         />
       ) : null}
 
-      {tab === "style" && artworkNotice ? (
+      {activeTab === "style" && artworkNotice ? (
         <KeysRequiredNotice message={artworkNotice} onGoToKeys={() => setTab("keys")} />
       ) : null}
 
-      {tab === "style" ? (
+      {activeTab === "style" ? (
         <>
           <div className="flex flex-col gap-8 lg:flex-row lg:items-start">
           <div className="min-w-0 flex-1">
@@ -1079,7 +1089,7 @@ export function SetupWorkspace(props: {
         </>
       ) : null}
 
-      {tab === "keys" ? (
+      {activeTab === "keys" ? (
         <SetupApiKeysPanel
           keys={{
             tmdb: {
@@ -1101,7 +1111,7 @@ export function SetupWorkspace(props: {
         />
       ) : null}
 
-      {tab === "catalogs" ? (
+      {activeTab === "catalogs" ? (
         <SetupCatalogsPanel
           defaultCount={defaultCatalogSelection.length}
           isDefaultSelection={isDefaultCatalogSelection}
