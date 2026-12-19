@@ -14,7 +14,7 @@ import { withPolisRenderLimit } from "@/lib/polis-render-limit";
 import { POLIS_RENDERER_REVISION } from "@/lib/polis-renderer";
 import { polisSingleflight } from "@/lib/polis-singleflight";
 import { parsePosterOverlayQuery, type PosterOverlayQuery } from "@/lib/poster-query";
-import { fetchEpisodeStillBytes, renderEpisodeStill } from "@/lib/render-episode-still";
+import { type EpisodeStillFetch, fetchEpisodeStillBytes, renderEpisodeStill } from "@/lib/render-episode-still";
 import { stremioCorsHeaders } from "@/lib/stremio-cors";
 import { resolvePolisIntegratorAuth } from "@/lib/stremio-integrator-auth";
 import { resolveTmdbAuth } from "@/lib/tmdb-auth";
@@ -29,6 +29,10 @@ const RECENT_DISK_TTL_MS = 6 * 60 * 60 * 1000;
 const AIRED_MAX_AGE_SEC = 24 * 60 * 60;
 const RECENT_MAX_AGE_SEC = 60 * 60;
 const FALLBACK_MAX_AGE_SEC = 10 * 60;
+const FAILURE_MAX_AGE_SEC = 60;
+const WARN_INTERVAL_MS = 10 * 60 * 1000;
+
+const warnedAt = new Map<string, number>();
 
 export type EpisodeRequestTarget = { imdbId: string; season: number; episode: number };
 
@@ -69,7 +73,8 @@ export function episodeCacheKey(params: {
   ].join("\0");
 }
 
-type RenderOutcome = { jpeg: Buffer } | { still: Buffer } | null;
+type UnservedStill = Exclude<EpisodeStillFetch, { kind: "image" }>;
+type RenderOutcome = { kind: "jpeg"; jpeg: Buffer } | { kind: "still"; bytes: Buffer } | UnservedStill;
 
 async function renderOrRead(params: {
   cacheKey: string;
@@ -83,9 +88,9 @@ async function renderOrRead(params: {
   const { cacheKey, scope, ttlMs } = params;
   return polisSingleflight(`${EPISODE_NAMESPACE}:${scope}:${cacheKey}`, async (): Promise<RenderOutcome> => {
     const raced = await readPolisDiskBytes(EPISODE_NAMESPACE, scope, cacheKey, ".jpg", ttlMs);
-    if (raced) return { jpeg: raced };
+    if (raced) return { kind: "jpeg", jpeg: raced };
     const still = await fetchEpisodeStillBytes({ ...params.target, stillPath: params.facts.stillPath });
-    if (!still || !sniffImageType(still.bytes)) return null;
+    if (still.kind !== "image") return still;
     try {
       const jpeg = await renderEpisodeStill({
         still: still.bytes,
@@ -95,11 +100,11 @@ async function renderOrRead(params: {
         cpuStage: withPolisRenderLimit,
       });
       void storePolisDiskBytesInBackground(EPISODE_NAMESPACE, scope, cacheKey, ".jpg", jpeg);
-      return { jpeg };
+      return { kind: "jpeg", jpeg };
     } catch (error) {
       console.warn(`[polis] episode still render failed for ${params.target.imdbId}: ${errorMessage(error)}`);
       storePlainStill(params.target, params.facts.stillPath, still.bytes);
-      return { still: still.bytes };
+      return { kind: "still", bytes: still.bytes };
     }
   });
 }
@@ -139,6 +144,26 @@ function stillResponse(request: NextRequest, bytes: Buffer, maxAgeSec: number): 
   });
 }
 
+function failureResponse(): NextResponse {
+  return new NextResponse(null, {
+    status: 502,
+    headers: { "Cache-Control": `public, max-age=${FAILURE_MAX_AGE_SEC}`, ...stremioCorsHeaders() },
+  });
+}
+
+function unservedStillResponse(target: EpisodeRequestTarget, stillPath: string | null, still: UnservedStill): NextResponse {
+  if (still.kind === "refused") return failureResponse();
+  warnThrottled("unreachable", `[polis] episode still host unreachable for ${target.imdbId}: ${still.reason}`);
+  return redirectToStill(target, stillPath);
+}
+
+function warnThrottled(kind: string, message: string): void {
+  const now = Date.now();
+  if (now - (warnedAt.get(kind) ?? Number.NEGATIVE_INFINITY) < WARN_INTERVAL_MS) return;
+  warnedAt.set(kind, now);
+  console.warn(message);
+}
+
 function limitedResponse(clientKey: string): NextResponse {
   return new NextResponse(null, {
     status: 429,
@@ -164,11 +189,8 @@ async function servePlainStill(
 
   const still = await polisSingleflight(`${PLAIN_STILL_NAMESPACE}:${plainStillKey(target, stillPath)}`, () =>
     fetchEpisodeStillBytes({ ...target, stillPath }),
-  ).catch((error: unknown) => {
-    console.warn(`[polis] episode still fetch failed for ${target.imdbId}: ${errorMessage(error)}`);
-    return null;
-  });
-  if (!still || !sniffImageType(still.bytes)) return redirectToStill(target, stillPath);
+  );
+  if (still.kind !== "image") return unservedStillResponse(target, stillPath, still);
   storePlainStill(target, stillPath, still.bytes);
   return stillResponse(request, still.bytes, maxAgeSec);
 }
@@ -187,7 +209,12 @@ export async function handleEpisodeRequest(
   if (overlay.episodeStyle === "off" || !auth) return servePlainStill(request, target, null, RECENT_MAX_AGE_SEC);
 
   const language = process.env.TMDB_LANGUAGE?.trim() || "en-US";
-  const facts = await fetchEpisodeStillFacts({ ...target, credential: auth.credential, language }).catch(() => null);
+  const facts = await fetchEpisodeStillFacts({ ...target, credential: auth.credential, language }).catch(
+    (error: unknown) => {
+      warnThrottled("facts", `[polis] episode facts failed for ${target.imdbId}: ${errorMessage(error)}`);
+      return null;
+    },
+  );
   if (!facts) return servePlainStill(request, target, null, RECENT_MAX_AGE_SEC);
   const airedMs = facts.airDate ? Date.parse(facts.airDate) : Number.NaN;
   const aired = Number.isFinite(airedMs) && airedMs <= Date.now();
@@ -223,7 +250,8 @@ export async function handleEpisodeRequest(
       return null;
     },
   );
-  if (!outcome) return redirectToStill(target, facts.stillPath);
-  if ("still" in outcome) return stillResponse(request, outcome.still, FALLBACK_MAX_AGE_SEC);
-  return imageResponse(request, { bytes: outcome.jpeg }, headers);
+  if (!outcome) return failureResponse();
+  if (outcome.kind === "jpeg") return imageResponse(request, { bytes: outcome.jpeg }, headers);
+  if (outcome.kind === "still") return stillResponse(request, outcome.bytes, FALLBACK_MAX_AGE_SEC);
+  return unservedStillResponse(target, facts.stillPath, outcome);
 }

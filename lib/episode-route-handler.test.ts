@@ -116,13 +116,65 @@ describe("episode thumbnail route", () => {
     }
   });
 
-  test("sends the player to TMDB only when POLIS cannot fetch the still", async () => {
+  test("sends the player to TMDB only when POLIS cannot reach the still host", async () => {
     const imdbId = nextImdbId();
     const tmdb = tmdbSeries(91003, "/still91003.jpg");
-    mockFetch((url) => (url.hostname === "image.tmdb.org" ? new Response("down", { status: 503 }) : tmdb(url)));
-    const response = await handleEpisodeRequest(request(), profile(true), { imdbId, season: 1, episode: 2 });
-    expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("https://image.tmdb.org/t/p/w780/still91003.jpg");
+    mockFetch((url) => {
+      if (url.hostname === "image.tmdb.org") throw new TypeError("fetch failed");
+      return tmdb(url);
+    });
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      const response = await handleEpisodeRequest(request(), profile(true), { imdbId, season: 1, episode: 2 });
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe("https://image.tmdb.org/t/p/w780/still91003.jpg");
+    } finally {
+      console.warn = warn;
+    }
+  });
+
+  for (const [label, still] of [
+    ["an error status", () => new Response("down", { status: 503 })],
+    ["a 404", () => new Response("missing", { status: 404 })],
+    ["bytes that are not an image", () => new Response("<html>not an image</html>")],
+    ["a still over 2 MB", () => new Response(new Uint8Array(2 * 1024 * 1024 + 1))],
+  ] as const) {
+    test(`answers 502 without a redirect when the still host answers with ${label}`, async () => {
+      const imdbId = nextImdbId();
+      const tmdb = tmdbSeries(91010 + label.length, `/still${label.length}.jpg`);
+      mockFetch((url) => (url.hostname === "image.tmdb.org" ? still() : tmdb(url)));
+      const response = await handleEpisodeRequest(request(), profile(true), { imdbId, season: 1, episode: 2 });
+      expect(response.status).toBe(502);
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    });
+  }
+
+  test("answers 502 without a redirect when MetaHub has no still for a keyless profile", async () => {
+    const imdbId = nextImdbId();
+    mockFetch(() => new Response(null, { status: 404 }));
+    const response = await handleEpisodeRequest(request(), profile(false), { imdbId, season: 1, episode: 2 });
+    expect(response.status).toBe(502);
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  test("logs a failed TMDB episode lookup and still serves the MetaHub still", async () => {
+    const imdbId = nextImdbId();
+    mockFetch((url) => {
+      if (url.hostname === "episodes.metahub.space") return new Response(new Uint8Array(stillJpeg));
+      throw new TypeError("fetch failed");
+    });
+    const warnings: string[] = [];
+    const warn = console.warn;
+    console.warn = (...args: unknown[]) => warnings.push(args.join(" "));
+    try {
+      const response = await handleEpisodeRequest(request(), profile(true), { imdbId, season: 1, episode: 2 });
+      expect(response.status).toBe(200);
+      expect(warnings.some((line) => line.includes("episode facts failed") && line.includes(imdbId))).toBe(true);
+    } finally {
+      console.warn = warn;
+    }
   });
 
   test("past the render budget it serves the plain still briefly, then 429 past the proxy budget, never a redirect", async () => {

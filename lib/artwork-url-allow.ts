@@ -63,6 +63,7 @@ const ARTWORK_DOWNLOAD_TIMEOUT_MS = 20_000;
 export async function fetchArtworkBytes(
   raw: string,
   fetchFn: (url: URL, init: RequestInit) => Promise<Response>,
+  maxBytes = ARTWORK_MAX_BYTES,
 ): Promise<Buffer | null> {
   let url = parseAllowedArtworkUrl(raw);
   const signal = AbortSignal.timeout(ARTWORK_DOWNLOAD_TIMEOUT_MS);
@@ -78,7 +79,7 @@ export async function fetchArtworkBytes(
       await response.body?.cancel();
       return null;
     }
-    return readArtworkResponseBytes(response);
+    return readArtworkResponseBytes(response, maxBytes);
   }
   return null;
 }

@@ -2,6 +2,7 @@ import sharp from "sharp";
 
 import { fetchArtworkBytes } from "@/lib/artwork-url-allow";
 import { episodeThumbnailUrl } from "@/lib/episode-thumbnail";
+import { sniffImageType } from "@/lib/image-sniff";
 import type { EpisodeLabels, EpisodeStyle } from "@/lib/episode-overlay";
 import { type CpuStage, runWithoutRenderLimit } from "@/lib/polis-render-limit";
 import { ensurePolisSharpConfigured } from "@/lib/polis-sharp-config";
@@ -54,15 +55,28 @@ const JPEG_QUALITY = 80;
 
 export type EpisodeLook = Pick<PosterOverlayQuery, "pillAlpha" | "ratingColor">;
 
-export async function fetchEpisodeStillBytes(params: {
-  imdbId: string;
-  season: number;
-  episode: number;
-  stillPath: string | null;
-}): Promise<{ bytes: Buffer; sourceUrl: string } | null> {
-  const sourceUrl = episodeThumbnailUrl(params);
-  const bytes = await fetchArtworkBytes(sourceUrl, (target, init) => fetchUpstream(target, init));
-  return bytes ? { bytes, sourceUrl } : null;
+export const EPISODE_STILL_MAX_BYTES = 2 * 1024 * 1024;
+
+export type EpisodeStillFetch =
+  | { kind: "image"; bytes: Buffer }
+  | { kind: "refused" }
+  | { kind: "unreachable"; reason: string };
+
+export async function fetchEpisodeStillBytes(
+  params: { imdbId: string; season: number; episode: number; stillPath: string | null },
+  fetchFn: typeof fetchUpstream = fetchUpstream,
+): Promise<EpisodeStillFetch> {
+  let bytes: Buffer | null;
+  try {
+    bytes = await fetchArtworkBytes(
+      episodeThumbnailUrl(params),
+      (target, init) => fetchFn(target, init),
+      EPISODE_STILL_MAX_BYTES,
+    );
+  } catch (error) {
+    return { kind: "unreachable", reason: error instanceof Error ? error.message : "unknown error" };
+  }
+  return bytes && sniffImageType(bytes) ? { kind: "image", bytes } : { kind: "refused" };
 }
 
 function bandShade(w: number, top: number, height: number): string {
