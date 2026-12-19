@@ -53,5 +53,12 @@ export function getPolisDb(): Database {
     db.run(`ALTER TABLE user_configs ADD COLUMN custom_badges_json TEXT NOT NULL DEFAULT '[]'`);
   }
 
+  db.run(`
+    CREATE TABLE IF NOT EXISTS listed_cast_photos (
+      file TEXT PRIMARY KEY NOT NULL,
+      listed_at INTEGER NOT NULL
+    )
+  `);
+
   return db;
 }

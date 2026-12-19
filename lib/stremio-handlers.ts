@@ -2,6 +2,7 @@ import { posterQueryWithBadgeVersion } from "@/lib/custom-badges-fingerprint";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
+import { castPhotoFilesInMeta, rememberListedCastPhotos } from "@/lib/listed-cast-photos";
 import { getPolisConfig } from "@/lib/polis-config-store";
 import { prewarmCatalogPosters } from "@/lib/poster-prewarm";
 import { polisPublicBaseFromRequest } from "@/lib/public-base";
@@ -156,6 +157,7 @@ async function handleStremioMetaRequestInner(
     return jsonResponse({ meta: {} }, UPSTREAM_FAILURE_CACHE_SEC, 502);
   }
 
+  rememberListedCastPhotos(castPhotoFilesInMeta(meta));
   return jsonResponse({ meta }, responseCacheSeconds(meta));
 }
 

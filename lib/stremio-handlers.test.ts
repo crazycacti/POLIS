@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { NextRequest } from "next/server";
 
+import { isListedCastPhoto } from "@/lib/listed-cast-photos";
 import { handleStremioCatalogRequest, handleStremioMetaRequest } from "@/lib/stremio-handlers";
 
 describe("handleStremioMetaRequest upstream failures", () => {
@@ -19,6 +20,39 @@ describe("handleStremioMetaRequest upstream failures", () => {
       expect(response.status).toBe(502);
       expect(response.headers.get("access-control-allow-origin")).toBe("*");
       expect(await response.json()).toEqual({ meta: {} });
+    } finally {
+      globalThis.fetch = realFetch;
+      console.warn = realWarn;
+    }
+  });
+});
+
+describe("handleStremioMetaRequest cast photos", () => {
+  it("lists the cast photos it sends so the cast route serves them", async () => {
+    const realFetch = globalThis.fetch;
+    const realWarn = console.warn;
+    console.warn = () => {};
+    globalThis.fetch = (async (input: RequestInfo | URL): Promise<Response> => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname.startsWith("/3/find/")) return Response.json({ movie_results: [{ id: 556677 }], tv_results: [] });
+      if (url.pathname === "/3/movie/556677") {
+        return Response.json({
+          id: 556677,
+          title: "Listed Cast",
+          release_date: "2020-01-01",
+          poster_path: "/poster556677.jpg",
+          credits: { cast: [{ name: "Lead", character: "Hero", profile_path: "/castListedLead.jpg" }] },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+    try {
+      expect(isListedCastPhoto("castListedLead.jpg")).toBe(false);
+      const request = new NextRequest("http://localhost:3050/meta/movie/tt5566770.json?api_key=cast-listing-test-key");
+      const response = await handleStremioMetaRequest(request, null, "movie", "tt5566770.json");
+      const body = (await response.json()) as { meta: { app_extras?: { cast?: { photo?: string }[] } } };
+      expect(body.meta.app_extras?.cast?.[0]?.photo).toBe("http://localhost:3050/cast/tmdb/castListedLead.jpg");
+      expect(isListedCastPhoto("castListedLead.jpg")).toBe(true);
     } finally {
       globalThis.fetch = realFetch;
       console.warn = realWarn;

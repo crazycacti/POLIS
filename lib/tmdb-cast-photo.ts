@@ -5,6 +5,7 @@ import { imageResponse } from "@/lib/cached-file-response";
 import { proxyClientKey } from "@/lib/client-request-context";
 import { imageProxyFetchesPerClient } from "@/lib/client-render-budget";
 import { sniffImageType } from "@/lib/image-sniff";
+import { isListedCastPhoto } from "@/lib/listed-cast-photos";
 import { polisArtworkDiskTtlMs, readPolisDiskBytes, storePolisDiskBytesInBackground } from "@/lib/polis-disk-cache";
 import { polisSingleflight } from "@/lib/polis-singleflight";
 import { stremioCorsHeaders } from "@/lib/stremio-cors";
@@ -56,7 +57,7 @@ export async function handleCastPhotoRequest(
   file: string,
   fetchFn: typeof fetchUpstream = fetchUpstream,
 ): Promise<NextResponse> {
-  if (!CAST_PHOTO_FILE.test(file)) return castFailure(404);
+  if (!CAST_PHOTO_FILE.test(file) || !isListedCastPhoto(file)) return castFailure(404);
 
   const cached = await readPolisDiskBytes(CAST_NAMESPACE, CAST_SCOPE, file, "", polisArtworkDiskTtlMs());
   const cachedType = cached ? sniffImageType(cached) : null;

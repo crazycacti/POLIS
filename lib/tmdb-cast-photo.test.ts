@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { CAST_LISTING_WINDOW_MS, castPhotoFilesInMeta, rememberListedCastPhotos } from "@/lib/listed-cast-photos";
 import { handleCastPhotoRequest } from "@/lib/tmdb-cast-photo";
 import type { fetchUpstream } from "@/lib/upstream-fetch";
 
@@ -32,6 +33,7 @@ beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), "polis-cast-"));
   process.env.POLIS_CACHE_DIR = root;
   delete process.env.POLIS_CACHE_DISABLE;
+  rememberListedCastPhotos(["abcDEF123.jpg", "budget1.jpg", "budget2.jpg", "budget3.jpg", "notimage.jpg", "redirected.jpg"]);
 });
 
 afterEach(async () => {
@@ -91,5 +93,51 @@ describe("cast photo route", () => {
     const limited = await handleCastPhotoRequest(sameClient(), "budget3.jpg", upstream.fn);
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+
+  test("refuses a valid file name POLIS never listed in a meta response, without calling upstream", async () => {
+    const upstream = fakeFetch(() => new Response(JPEG));
+    const response = await handleCastPhotoRequest(request(), "neverListed1.jpg", upstream.fn);
+    expect(response.status).toBe(404);
+    expect(upstream.calls).toHaveLength(0);
+  });
+
+  test("refuses a photo whose last listing is older than the listing window", async () => {
+    const upstream = fakeFetch(() => new Response(JPEG));
+    rememberListedCastPhotos(["listedLongAgo.jpg"], Date.now() - CAST_LISTING_WINDOW_MS - 60_000);
+    const response = await handleCastPhotoRequest(request(), "listedLongAgo.jpg", upstream.fn);
+    expect(response.status).toBe(404);
+    expect(upstream.calls).toHaveLength(0);
+  });
+
+  test("a photo listed again inside the window is served", async () => {
+    const upstream = fakeFetch(() => new Response(JPEG));
+    rememberListedCastPhotos(["listedTwice.jpg"], Date.now() - CAST_LISTING_WINDOW_MS - 60_000);
+    rememberListedCastPhotos(["listedTwice.jpg"]);
+    const response = await handleCastPhotoRequest(request(), "listedTwice.jpg", upstream.fn);
+    expect(response.status).toBe(200);
+  });
+});
+
+describe("cast photos listed in a meta response", () => {
+  test("takes only POLIS cast photo paths with plain file names", () => {
+    const meta = {
+      app_extras: {
+        cast: [
+          { name: "A", photo: "https://polis.test/cast/tmdb/lead.jpg" },
+          { name: "B", photo: "https://polis.test/cast/tmdb/lead.jpg" },
+          { name: "C", photo: "https://image.tmdb.org/t/p/w185/direct.jpg" },
+          { name: "D", photo: "https://polis.test/cast/tmdb/..%2Fsecret.jpg" },
+          { name: "E", photo: "https://polis.test/cast/tmdb/a/b.jpg" },
+          { name: "F", photo: "not a url" },
+          { name: "G", photo: 42 },
+          { name: "H" },
+          null,
+        ],
+      },
+    };
+    expect(castPhotoFilesInMeta(meta)).toEqual(["lead.jpg"]);
+    expect(castPhotoFilesInMeta({})).toEqual([]);
+    expect(castPhotoFilesInMeta({ app_extras: { cast: "x" } })).toEqual([]);
   });
 });
