@@ -16,6 +16,7 @@ import {
   type PosterPart,
 } from "@/components/setup/setup-poster-parts";
 import { SelectionCheck } from "@/components/setup/setup-ui";
+import { useDebouncedValue, usePreloadedPosterSrc } from "@/components/setup/use-preloaded-poster-src";
 import {
   mapLegacyArtworkMovieSource,
   mapLegacyArtworkSource,
@@ -77,18 +78,35 @@ function episodeSummary(overlay: PosterOverlayQuery): string {
   return EPISODE_STYLE_OPTIONS.find((option) => option.value === overlay.episodeStyle)?.label ?? OFF_SUMMARY;
 }
 
+const EPISODE_PREVIEW_DEBOUNCE_MS = 400;
+
 function EpisodePreview(props: { overlay: PosterOverlayQuery }) {
-  const src = `${EPISODE_PREVIEW_PATH}?${serializePosterQuery({ ...props.overlay, trendRank: null })}`;
+  const src = useDebouncedValue(
+    `${EPISODE_PREVIEW_PATH}?${serializePosterQuery({ ...props.overlay, trendRank: null })}`,
+    EPISODE_PREVIEW_DEBOUNCE_MS,
+  );
+  const { displaySrc, isLoading, loadFailed } = usePreloadedPosterSrc(src);
   return (
-    <img
-      alt="Episode thumbnail preview"
-      className="aspect-video w-full max-w-xs rounded-lg bg-zinc-900 object-cover sm:col-span-2"
-      decoding="async"
-      height={270}
-      key={src}
-      src={src}
-      width={480}
-    />
+    <div className="relative aspect-video w-full max-w-xs overflow-hidden rounded-lg bg-zinc-950 sm:col-span-2">
+      {displaySrc ? (
+        <img
+          alt="Episode thumbnail preview"
+          className={`h-full w-full object-cover transition-opacity duration-200 ${isLoading ? "opacity-60" : "opacity-100"}`}
+          decoding="async"
+          height={270}
+          src={displaySrc}
+          width={480}
+        />
+      ) : null}
+      {!displaySrc || loadFailed ? (
+        <p
+          className={`absolute inset-0 flex items-center justify-center px-4 text-center text-sm text-zinc-400 ${displaySrc ? "bg-black/60" : ""}`}
+          role="status"
+        >
+          {loadFailed ? "Could not load the preview." : "Loading preview"}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

@@ -12,6 +12,7 @@ type ApiKeyRowDef = {
   label: string;
   href: string;
   placeholder: string;
+  purpose: string;
 };
 
 const TMDB_KEY: ApiKeyRowDef = {
@@ -19,6 +20,7 @@ const TMDB_KEY: ApiKeyRowDef = {
   label: "TMDB",
   href: "https://www.themoviedb.org/settings/api",
   placeholder: "v3 API key or read access token",
+  purpose: "Posters, titles and artwork",
 };
 
 const MDBLIST_KEY: ApiKeyRowDef = {
@@ -26,6 +28,7 @@ const MDBLIST_KEY: ApiKeyRowDef = {
   label: "MDBList",
   href: "https://mdblist.com/preferences/",
   placeholder: "MDBList API key",
+  purpose: "Ratings and labels",
 };
 
 const ART_SOURCE_KEYS: ApiKeyRowDef[] = [
@@ -34,12 +37,14 @@ const ART_SOURCE_KEYS: ApiKeyRowDef[] = [
     label: "Fanart.tv",
     href: "https://fanart.tv/get-an-api-key/",
     placeholder: "Fanart.tv API key",
+    purpose: "More logos and backdrops",
   },
   {
     id: "tvdb",
     label: "TheTVDB",
     href: "https://thetvdb.com/api-information",
     placeholder: "API key or key:pin",
+    purpose: "Series art and logos",
   },
 ];
 
@@ -70,6 +75,7 @@ function ApiKeyInput(props: {
   placeholder: string;
   value: string;
   disabled: boolean;
+  autoFocus: boolean;
   onChange: (value: string) => void;
   onSubmit: () => void;
   onCancel: () => void;
@@ -82,7 +88,7 @@ function ApiKeyInput(props: {
       <input
         aria-label={`${props.label} key`}
         autoComplete="off"
-        autoFocus
+        autoFocus={props.autoFocus}
         className="polis-input w-full pr-12 font-mono"
         disabled={props.disabled}
         id={inputId}
@@ -113,17 +119,22 @@ function ApiKeyInput(props: {
 function ApiKeyRow(props: {
   def: ApiKeyRowDef;
   source: ApiKeyRowSource;
+  required: boolean;
   onSave: (id: ApiKeyProvider, value: string) => void;
   onRemove: (id: ApiKeyProvider) => void;
 }) {
   const { def, source } = props;
-  const [editing, setEditing] = useState(false);
+  const [editorOpen, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [validation, setValidation] = useState<Validation>({ state: "idle" });
   const [notice, setNotice] = useState<string | null>(null);
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const rowRef = useRef<HTMLLIElement>(null);
   const refocusEditButton = useRef(false);
+  const browserValue = source.browserValue.trim();
+  const hasAnyKey = browserValue !== "" || source.hasProfile || source.hasServer;
+  const alwaysOpen = props.required && !hasAnyKey;
+  const editing = editorOpen || alwaysOpen;
 
   useEffect(() => {
     if (editing || !refocusEditButton.current) return;
@@ -131,7 +142,13 @@ function ApiKeyRow(props: {
     editButtonRef.current?.focus();
   }, [editing]);
 
-  const browserValue = source.browserValue.trim();
+  const focusInputWhenOpen = useRef(false);
+
+  useEffect(() => {
+    if (!alwaysOpen || !focusInputWhenOpen.current) return;
+    focusInputWhenOpen.current = false;
+    document.getElementById(`polis-api-key-${def.id}`)?.focus();
+  }, [alwaysOpen, def.id]);
   const trimmedDraft = draft.trim();
   const checking = validation.state === "checking";
   const draftSaved = trimmedDraft !== "" && trimmedDraft === browserValue;
@@ -152,9 +169,9 @@ function ApiKeyRow(props: {
   const statusTone =
     validation.state === "rejected"
       ? "text-amber-200/95"
-      : browserValue || source.hasProfile || source.hasServer
+      : hasAnyKey
         ? "text-zinc-300"
-        : "text-zinc-500";
+        : "text-zinc-400";
 
   function openEditor() {
     setDraft("");
@@ -203,6 +220,7 @@ function ApiKeyRow(props: {
 
   function remove() {
     setNotice(null);
+    focusInputWhenOpen.current = props.required && !source.hasServer;
     closeEditor();
     props.onRemove(def.id);
     if (!editing) {
@@ -216,7 +234,11 @@ function ApiKeyRow(props: {
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           <p className="text-sm font-medium text-zinc-100">{def.label}</p>
-          <p className={`text-sm ${statusTone}`} role="status">
+          {alwaysOpen && validation.state === "idle" ? <p className="text-sm text-zinc-400">{def.purpose}</p> : null}
+          <p
+            className={`text-sm ${statusTone} ${alwaysOpen && validation.state === "idle" ? "sr-only" : ""}`}
+            role="status"
+          >
             {statusLabel}
           </p>
         </div>
@@ -245,10 +267,18 @@ function ApiKeyRow(props: {
       {editing ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <ApiKeyInput
+            autoFocus={!alwaysOpen}
             disabled={checking}
             id={def.id}
             label={def.label}
-            onCancel={closeEditor}
+            onCancel={
+              alwaysOpen
+                ? () => {
+                    setDraft("");
+                    setValidation({ state: "idle" });
+                  }
+                : closeEditor
+            }
             onChange={(value) => {
               setDraft(value);
               if (validation.state === "rejected") setValidation({ state: "idle" });
@@ -260,9 +290,11 @@ function ApiKeyRow(props: {
           <button className="polis-btn-secondary" disabled={!canSave} onClick={() => void save()} type="button">
             {checking ? "Checking" : draftSaved ? "Saved" : "Save"}
           </button>
-          <button className="polis-btn-secondary" disabled={checking} onClick={closeEditor} type="button">
-            Cancel
-          </button>
+          {alwaysOpen ? null : (
+            <button className="polis-btn-secondary" disabled={checking} onClick={closeEditor} type="button">
+              Cancel
+            </button>
+          )}
         </div>
       ) : null}
 
@@ -282,6 +314,7 @@ function ApiKeyRow(props: {
 
 function ApiKeyGroup(props: {
   title: string;
+  required: boolean;
   rows: ApiKeyRowDef[];
   keys: Record<ApiKeyProvider, ApiKeyRowSource>;
   onSave: (id: ApiKeyProvider, value: string) => void;
@@ -300,6 +333,7 @@ function ApiKeyGroup(props: {
             key={def.id}
             onRemove={props.onRemove}
             onSave={props.onSave}
+            required={props.required}
             source={props.keys[def.id]}
           />
         ))}
@@ -325,6 +359,7 @@ export function SetupApiKeysPanel(props: {
         keys={props.keys}
         onRemove={props.onRemove}
         onSave={props.onSave}
+        required
         rows={requiredRows}
         title="Required"
       />
@@ -332,6 +367,7 @@ export function SetupApiKeysPanel(props: {
         keys={props.keys}
         onRemove={props.onRemove}
         onSave={props.onSave}
+        required={false}
         rows={optionalRows}
         title="Optional"
       />

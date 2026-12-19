@@ -10,9 +10,8 @@ import { posterPartHeaderId, type PosterPart } from "@/components/setup/setup-po
 import { SetupPreviewSidebar, type PreviewImageSrcs } from "@/components/setup/setup-preview-sidebar";
 import { useDebouncedValue } from "@/components/setup/use-preloaded-poster-src";
 import { SetupCatalogsPanel } from "@/components/setup/setup-catalogs-panel";
-import { SetupTabs, type SetupTab } from "@/components/setup/setup-tabs";
+import { SetupTabs, type SetupTab, type SetupTabStatus } from "@/components/setup/setup-tabs";
 import { SetupSaveBar, type SetupSaveStatus } from "@/components/setup/setup-save-bar";
-import { SetupChecklist } from "@/components/setup/setup-checklist";
 import type { PolisCatalogDefinition } from "@/lib/polis-catalogs";
 import { SetupPasswordDialog } from "@/components/setup/setup-password-dialog";
 import { stremioUserInstallUrl } from "@/lib/polis-install-urls";
@@ -179,7 +178,6 @@ export function SetupWorkspace(props: {
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
   const [sentKeyInputs, setSentKeyInputs] = useState<SetupKeyInputs>({ tmdb: "", mdblist: "" });
   const [profileKeyRemovals, setProfileKeyRemovals] = useState<SetupKeyChanges>(NO_KEY_CHANGES);
-  const [lookTouched, setLookTouched] = useState(false);
   const [artworkResetFrom, setArtworkResetFrom] = useState<ArtworkSourceKey>(null);
   const origin = props.initialOrigin.trim();
   const initialQueryString = useMemo(
@@ -188,7 +186,6 @@ export function SetupWorkspace(props: {
   );
 
   const changeOverlay = useCallback((next: SetStateAction<PosterOverlayQuery>) => {
-    setLookTouched(true);
     setOverlay(next);
   }, []);
 
@@ -429,11 +426,11 @@ export function SetupWorkspace(props: {
   const lookNeedsMissingMdblist =
     missingKeyNames.includes("MDBList") && overlayUsesMdblist(overlay);
   const overlayKeysMessage = useMemo(() => {
-    const tmdbPart = missingKeyNames.includes("TMDB") ? "Posters need a TMDB key." : "";
-    const mdblistPart = lookNeedsMissingMdblist
-      ? "This look takes ratings and labels from MDBList. Add an MDBList key, or use TMDB scores only."
-      : "";
-    return [tmdbPart, mdblistPart].filter(Boolean).join(" ") || null;
+    const needsTmdb = missingKeyNames.includes("TMDB");
+    if (needsTmdb && lookNeedsMissingMdblist) return "Posters need a TMDB key, and this look needs an MDBList key.";
+    if (needsTmdb) return "Posters need a TMDB key.";
+    if (lookNeedsMissingMdblist) return "This look needs an MDBList key for ratings and labels.";
+    return null;
   }, [missingKeyNames, lookNeedsMissingMdblist]);
 
   useEffect(() => {
@@ -691,11 +688,27 @@ export function SetupWorkspace(props: {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [hasUnsavedChanges]);
 
-  const showChecklist = overlaySettled && (!configId || !hasRequiredKeys);
   const starterLookName = useMemo(
     () => STARTER_LOOKS.find((look) => matchesStarterLook(overlay, look))?.label ?? "Custom",
     [overlay],
   );
+
+  const tabStatuses = useMemo<Record<SetupTab, SetupTabStatus> | null>(() => {
+    if (!overlaySettled) return null;
+    return {
+      keys: hasRequiredKeys
+        ? { text: "Ready", needsAction: false }
+        : {
+            text: missingKeyNames.length === 1 ? `${missingKeyNames[0]} needed` : `${missingKeyNames.length} keys needed`,
+            needsAction: true,
+          },
+      style: { text: starterLookName, needsAction: false },
+      catalogs: {
+        text: `${selectedCatalogs.length} ${selectedCatalogs.length === 1 ? "row" : "rows"}`,
+        needsAction: selectedCatalogs.length === 0,
+      },
+    };
+  }, [hasRequiredKeys, missingKeyNames, overlaySettled, selectedCatalogs.length, starterLookName]);
 
   const saveStatus: SetupSaveStatus = configSaving
     ? "saving"
@@ -938,18 +951,7 @@ export function SetupWorkspace(props: {
         </p>
       ) : null}
 
-      {showChecklist ? (
-        <SetupChecklist
-          catalogCount={selectedCatalogs.length}
-          keysDetail={hasRequiredKeys ? "Ready" : `${missingKeyNames.join(" and ")} missing`}
-          keysDone={hasRequiredKeys}
-          lookDone={configExists || lookTouched}
-          lookName={starterLookName}
-          onSelect={chooseTab}
-        />
-      ) : null}
-
-      <SetupTabs active={activeTab} onChange={chooseTab} />
+      <SetupTabs active={activeTab} onChange={chooseTab} statuses={tabStatuses} />
 
       {activeTab === null ? <div aria-busy="true" className="min-h-[60vh]" /> : null}
 
@@ -1132,7 +1134,9 @@ export function SetupWorkspace(props: {
           configLoadFailed
             ? { label: "Retry", onClick: () => setConfigLoadAttempt((n) => n + 1) }
             : keysMissingReason
-            ? { label: "Go to API keys", onClick: () => setTab("keys") }
+            ? tab === "keys"
+              ? null
+              : { label: "Go to API keys", onClick: () => setTab("keys") }
             : catalogsMissingReason && tab !== "catalogs"
               ? { label: "Go to catalogs", onClick: () => setTab("catalogs") }
               : null
