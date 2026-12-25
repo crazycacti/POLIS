@@ -56,6 +56,7 @@ export type ApiKeyRowSource = {
   browserValue: string;
   hasServer: boolean;
   hasProfile: boolean;
+  browserOnly?: boolean;
 };
 
 type Validation =
@@ -301,6 +302,11 @@ function ApiKeyRow(props: {
       {validation.state === "rejected" ? (
         <p className="mt-2 text-sm text-amber-200/95" role="alert">
           {validation.message}
+        </p>
+      ) : null}
+      {source.browserOnly && !editing ? (
+        <p className="mt-2 text-sm text-zinc-400">
+          A key with a PIN stays in this browser. Installed posters cannot use it.
         </p>
       ) : null}
       {notice && !editing ? (

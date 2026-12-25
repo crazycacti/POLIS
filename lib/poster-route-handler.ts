@@ -58,8 +58,8 @@ async function handlePosterDefaultRequestInner(
   }
 
   const mdblistApiKey = integrator.mdblistApiKey;
-  const fanartApiKey = resolveFanartAuth(request)?.apiKey ?? null;
-  const tvdbCredentials = resolveTvdbAuth(request)?.credentials ?? null;
+  const fanartApiKey = resolveFanartAuth(request, config?.fanartIntegratorKey)?.apiKey ?? null;
+  const tvdbCredentials = resolveTvdbAuth(request, config?.tvdbIntegratorKey)?.credentials ?? null;
 
   const language = process.env.TMDB_LANGUAGE?.trim() || "en-US";
   const overlay = parsePosterOverlayQuery(request.nextUrl.searchParams);

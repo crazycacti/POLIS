@@ -6,6 +6,8 @@ import type { PolisCatalogDefinition } from "@/lib/polis-catalogs";
 import {
   hasUnsavedSetupChanges,
   NO_KEY_CHANGES,
+  NO_KEY_INPUTS,
+  parseUnsentKeys,
   setupIntegratorPatch,
   setupKeyChanges,
   setupSnapshot,
@@ -68,42 +70,50 @@ describe("hasUnsavedSetupChanges", () => {
 });
 
 describe("setupKeyChanges", () => {
-  const sent = { tmdb: "tmdb-a", mdblist: "mdb-a" };
+  const sent = { tmdb: "tmdb-a", mdblist: "mdb-a", fanart: "", tvdb: "" };
 
   it("ignores inputs that match what was sent, after trimming", () => {
-    expect(setupKeyChanges({ tmdb: " tmdb-a ", mdblist: "mdb-a" }, sent)).toEqual(NO_KEY_CHANGES);
+    expect(setupKeyChanges({ tmdb: " tmdb-a ", mdblist: "mdb-a", fanart: "", tvdb: "" }, sent)).toEqual(NO_KEY_CHANGES);
   });
 
   it("flags a non-empty input that differs from what was sent", () => {
-    expect(setupKeyChanges({ tmdb: "tmdb-b", mdblist: "mdb-a" }, sent)).toEqual({
+    expect(setupKeyChanges({ tmdb: "tmdb-b", mdblist: "mdb-a", fanart: "", tvdb: "" }, sent)).toEqual({
       tmdb: true,
       mdblist: false,
+      fanart: false,
+      tvdb: false,
     });
-    expect(setupKeyChanges({ tmdb: "tmdb-a", mdblist: "mdb-b" }, sent)).toEqual({
+    expect(setupKeyChanges({ tmdb: "tmdb-a", mdblist: "mdb-b", fanart: "", tvdb: "" }, sent)).toEqual({
       tmdb: false,
       mdblist: true,
+      fanart: false,
+      tvdb: false,
     });
   });
 
   it("does not flag a cleared input", () => {
-    expect(setupKeyChanges({ tmdb: "  ", mdblist: "" }, sent)).toEqual(NO_KEY_CHANGES);
+    expect(setupKeyChanges({ tmdb: "  ", mdblist: "", fanart: "", tvdb: "" }, sent)).toEqual(NO_KEY_CHANGES);
   });
 
   it("flags a key removed from the profile until a new key replaces it", () => {
-    const removed = { tmdb: false, mdblist: true };
-    expect(setupKeyChanges({ tmdb: "tmdb-a", mdblist: "" }, sent, removed)).toEqual({
+    const removed = { tmdb: false, mdblist: true, fanart: false, tvdb: false };
+    expect(setupKeyChanges({ tmdb: "tmdb-a", mdblist: "", fanart: "", tvdb: "" }, sent, removed)).toEqual({
       tmdb: false,
       mdblist: true,
+      fanart: false,
+      tvdb: false,
     });
-    expect(setupKeyChanges({ tmdb: "tmdb-a", mdblist: "mdb-a" }, sent, removed)).toEqual(
+    expect(setupKeyChanges({ tmdb: "tmdb-a", mdblist: "mdb-a", fanart: "", tvdb: "" }, sent, removed)).toEqual(
       NO_KEY_CHANGES,
     );
   });
 
   it("flags a first key when nothing was sent", () => {
-    expect(setupKeyChanges({ tmdb: "tmdb-a", mdblist: "" }, { tmdb: "", mdblist: "" })).toEqual({
+    expect(setupKeyChanges({ ...NO_KEY_INPUTS, tmdb: "tmdb-a" }, NO_KEY_INPUTS)).toEqual({
       tmdb: true,
       mdblist: false,
+      fanart: false,
+      tvdb: false,
     });
   });
 });
@@ -111,7 +121,7 @@ describe("setupKeyChanges", () => {
 describe("setupSnapshot key changes", () => {
   it("marks the snapshot dirty when a key input changed", () => {
     const base = setupSnapshot("x=1", []);
-    const changed = setupSnapshot("x=1", [], { tmdb: true, mdblist: false });
+    const changed = setupSnapshot("x=1", [], { tmdb: true, mdblist: false, fanart: false, tvdb: false });
     expect(hasUnsavedSetupChanges(base, changed)).toBe(true);
     expect(hasUnsavedSetupChanges(base, setupSnapshot("x=1", [], NO_KEY_CHANGES))).toBe(false);
   });
@@ -120,7 +130,7 @@ describe("setupSnapshot key changes", () => {
     const snapshot = setupSnapshot(
       "x=1",
       [],
-      setupKeyChanges({ tmdb: "secret-tmdb", mdblist: "secret-mdb" }, { tmdb: "", mdblist: "" }),
+      setupKeyChanges({ tmdb: "secret-tmdb", mdblist: "secret-mdb", fanart: "", tvdb: "" }, { tmdb: "", mdblist: "", fanart: "", tvdb: "" }),
     );
     expect(snapshot).not.toContain("secret-tmdb");
     expect(snapshot).not.toContain("secret-mdb");
@@ -129,25 +139,46 @@ describe("setupSnapshot key changes", () => {
 
 describe("setupIntegratorPatch", () => {
   it("sends trimmed browser keys", () => {
-    expect(setupIntegratorPatch({ tmdb: " t ", mdblist: "m" }, NO_KEY_CHANGES)).toEqual({
+    expect(setupIntegratorPatch({ tmdb: " t ", mdblist: "m", fanart: "", tvdb: "" }, NO_KEY_CHANGES)).toEqual({
       tmdbSecret: "t",
       mdblistApiKey: "m",
     });
   });
 
   it("leaves profile keys alone when the browser has none", () => {
-    expect(setupIntegratorPatch({ tmdb: "", mdblist: "" }, NO_KEY_CHANGES)).toEqual({});
+    expect(setupIntegratorPatch({ tmdb: "", mdblist: "", fanart: "", tvdb: "" }, NO_KEY_CHANGES)).toEqual({});
   });
 
   it("clears a profile key the user removed", () => {
-    expect(setupIntegratorPatch({ tmdb: "", mdblist: "" }, { tmdb: true, mdblist: false })).toEqual({
+    expect(setupIntegratorPatch({ tmdb: "", mdblist: "", fanart: "", tvdb: "" }, { tmdb: true, mdblist: false, fanart: false, tvdb: false })).toEqual({
       tmdbSecret: null,
     });
   });
 
   it("sends a replacement key instead of clearing", () => {
-    expect(setupIntegratorPatch({ tmdb: "new", mdblist: "" }, { tmdb: true, mdblist: false })).toEqual({
+    expect(setupIntegratorPatch({ tmdb: "new", mdblist: "", fanart: "", tvdb: "" }, { tmdb: true, mdblist: false, fanart: false, tvdb: false })).toEqual({
       tmdbSecret: "new",
     });
+  });
+
+  it("sends and clears Fanart and TheTVDB keys the same way", () => {
+    const removed = { ...NO_KEY_CHANGES, tvdb: true };
+    expect(setupIntegratorPatch({ tmdb: "", mdblist: "", fanart: " f ", tvdb: "" }, removed)).toEqual({
+      fanartApiKey: "f",
+      tvdbApiKey: null,
+    });
+  });
+
+  it("leaves out a key that has not changed, so another device's newer key survives", () => {
+    const current = { ...NO_KEY_INPUTS, tmdb: "t2", fanart: "old" };
+    const sent = { ...NO_KEY_INPUTS, tmdb: "t1", fanart: "old" };
+    expect(setupIntegratorPatch(current, NO_KEY_CHANGES, sent)).toEqual({ tmdbSecret: "t2" });
+  });
+});
+
+describe("parseUnsentKeys", () => {
+  it("reads known providers and ignores anything else", () => {
+    expect([...parseUnsentKeys("tvdb,nope,tmdb")]).toEqual(["tmdb", "tvdb"]);
+    expect(parseUnsentKeys(null).size).toBe(0);
   });
 });

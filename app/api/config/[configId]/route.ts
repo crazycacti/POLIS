@@ -38,6 +38,8 @@ export async function GET(
     hasPassword: config.hasPassword,
     hasTmdbIntegrator: Boolean(config.tmdbIntegratorSecret),
     hasMdblistIntegrator: Boolean(config.mdblistIntegratorKey),
+    hasFanartIntegrator: Boolean(config.fanartIntegratorKey),
+    hasTvdbIntegrator: Boolean(config.tvdbIntegratorKey),
     createdAt: config.createdAt,
     updatedAt: config.updatedAt,
   });

@@ -34,3 +34,9 @@ export function parseTvdbCredentials(raw: string): TvdbCredentials | null {
 export function formatTvdbCredentials(creds: TvdbCredentials): string {
   return creds.pin ? `${creds.apiKey}|${creds.pin}` : creds.apiKey;
 }
+
+export function tvdbKeyForProfile(raw: string): string | null {
+  const credentials = parseTvdbCredentials(raw);
+  if (!credentials || credentials.pin || /[|:]/.test(credentials.apiKey)) return null;
+  return credentials.apiKey;
+}

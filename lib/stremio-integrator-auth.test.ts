@@ -18,6 +18,8 @@ const config: StoredPolisConfig = {
   catalogs: [],
   tmdbIntegratorSecret: null,
   mdblistIntegratorKey: "profile-key",
+  fanartIntegratorKey: null,
+  tvdbIntegratorKey: null,
   hasPassword: false,
   customBadges: [],
   createdAt: 0,

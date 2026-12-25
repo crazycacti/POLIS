@@ -17,7 +17,10 @@ export function tvdbAuthToSearchParams(credentials: TvdbCredentials): URLSearchP
   return p;
 }
 
-export function resolveTvdbAuth(request: NextRequest): ResolvedTvdbAuth | null {
+export function resolveTvdbAuth(
+  request: NextRequest,
+  profileKey: string | null = null,
+): ResolvedTvdbAuth | null {
   const q = request.nextUrl.searchParams;
   const fromQuery = q.get("tvdb_api_key")?.trim();
   if (fromQuery) {
@@ -26,6 +29,9 @@ export function resolveTvdbAuth(request: NextRequest): ResolvedTvdbAuth | null {
       return { credentials, embedInArtworkUrls: true };
     }
   }
+
+  const profileCredentials = profileKey ? parseTvdbCredentials(profileKey) : null;
+  if (profileCredentials) return { credentials: profileCredentials, embedInArtworkUrls: false };
 
   const envKey = process.env.TVDB_API_KEY?.trim();
   if (envKey) {

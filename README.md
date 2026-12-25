@@ -56,7 +56,7 @@ Open **More install options** to copy `customPosterUrlPattern` and `customLandsc
 
 ### Keys on the public instance
 
-The public instance has no server keys. Add your own TMDB key under **API keys**. Add an MDBList key too if your look shows ratings from sites other than TMDB, trend tags, quality badges or age labels, or if you use watchlist or list catalogs; **Use TMDB only** turns those parts off. Fanart.tv and TheTVDB are optional. Your keys are saved in your profile and used only for your posters and catalogs.
+The public instance has no server keys. Add your own TMDB key under **API keys**. Add an MDBList key too if your look shows ratings from sites other than TMDB, trend tags, quality badges or age labels, or if you use watchlist or list catalogs; **Use TMDB only** turns those parts off. Fanart.tv and TheTVDB are optional. Your keys are saved in your profile and used only for your posters and catalogs. A TheTVDB key with a PIN stays in your browser and works only in the preview.
 
 On a self-hosted server you can set server keys instead. Each profile then gets a daily share of them, and limits apply per client. Watchlist and list catalogs always need the visitor's own MDBList key.
 

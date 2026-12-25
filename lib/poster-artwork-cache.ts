@@ -39,6 +39,13 @@ const standIns = new BoundedTtlCache<PosterBase>(STAND_IN_MAX_ENTRIES, STAND_IN_
 const BASE_EXT = ".jpg";
 const TEXTLESS_BASE_EXT = ".textless.jpg";
 
+export function purgePosterArtworkMemoryForConfig(configId: string): void {
+  const scope = configId.trim();
+  for (const key of memory.keys()) {
+    if (key.split("\0").includes(scope)) memory.delete(key);
+  }
+}
+
 function posterArtworkMemoryMax(): number | null {
   return polisEnvPositiveInt("POLIS_CACHE_MEMORY_POSTER_ARTWORK");
 }

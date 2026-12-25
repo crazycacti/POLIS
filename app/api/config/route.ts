@@ -28,6 +28,7 @@ import type { PosterOverlayQuery } from "@/lib/poster-query";
 import { isSameOriginRequest } from "@/lib/same-origin-request";
 import { isSealedSecret } from "@/lib/stored-secret";
 import { parseCustomBadges } from "@/lib/custom-badges";
+import { tvdbKeyForProfile } from "@/lib/tvdb-credentials";
 
 export const runtime = "nodejs";
 
@@ -44,6 +45,8 @@ type ConfigBody = {
   integrator?: {
     tmdbSecret?: string | null;
     mdblistApiKey?: string | null;
+    fanartApiKey?: string | null;
+    tvdbApiKey?: string | null;
   };
   password?: string;
   passwordConfirm?: string;
@@ -102,6 +105,19 @@ function integratorFromBody(body: ConfigBody): PolisConfigIntegratorPatch | unde
     }
     patch.mdblistApiKey = body.integrator.mdblistApiKey;
   }
+  if (body.integrator.fanartApiKey !== undefined) {
+    if (body.integrator.fanartApiKey !== null && !isPlainSecretInput(body.integrator.fanartApiKey)) {
+      return null;
+    }
+    patch.fanartApiKey = body.integrator.fanartApiKey;
+  }
+  if (body.integrator.tvdbApiKey !== undefined) {
+    const tvdbApiKey = body.integrator.tvdbApiKey;
+    if (tvdbApiKey !== null && (!isPlainSecretInput(tvdbApiKey) || !tvdbKeyForProfile(tvdbApiKey))) {
+      return null;
+    }
+    patch.tvdbApiKey = tvdbApiKey;
+  }
   return Object.keys(patch).length > 0 ? patch : undefined;
 }
 
@@ -116,6 +132,8 @@ function configResponse(config: StoredPolisConfig) {
     hasPassword: config.hasPassword,
     hasTmdbIntegrator: Boolean(config.tmdbIntegratorSecret),
     hasMdblistIntegrator: Boolean(config.mdblistIntegratorKey),
+    hasFanartIntegrator: Boolean(config.fanartIntegratorKey),
+    hasTvdbIntegrator: Boolean(config.tvdbIntegratorKey),
     createdAt: config.createdAt,
     updatedAt: config.updatedAt,
   };

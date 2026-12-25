@@ -11,6 +11,29 @@ function dbPath(): string {
   return path.join(process.cwd(), "polis.sqlite");
 }
 
+const ADDED_CONFIG_COLUMNS = [
+  ["catalogs_json", "TEXT NOT NULL DEFAULT '[]'"],
+  ["tmdb_integrator_secret", "TEXT"],
+  ["mdblist_integrator_key", "TEXT"],
+  ["fanart_integrator_key", "TEXT"],
+  ["tvdb_integrator_key", "TEXT"],
+  ["label", "TEXT"],
+  ["password_hash", "TEXT"],
+  ["custom_badges_json", "TEXT NOT NULL DEFAULT '[]'"],
+] as const;
+
+export function ensureConfigColumns(database: Database): void {
+  const existing = new Set(
+    database
+      .query<{ name: string }, []>("PRAGMA table_info(user_configs)")
+      .all()
+      .map((column) => column.name),
+  );
+  for (const [name, type] of ADDED_CONFIG_COLUMNS) {
+    if (!existing.has(name)) database.run(`ALTER TABLE user_configs ADD COLUMN ${name} ${type}`);
+  }
+}
+
 export function getPolisDb(): Database {
   if (db) return db;
 
@@ -30,28 +53,7 @@ export function getPolisDb(): Database {
     )
   `);
 
-  const columns = db
-    .query<{ name: string }, []>("PRAGMA table_info(user_configs)")
-    .all()
-    .map((c) => c.name);
-  if (!columns.includes("catalogs_json")) {
-    db.run(`ALTER TABLE user_configs ADD COLUMN catalogs_json TEXT NOT NULL DEFAULT '[]'`);
-  }
-  if (!columns.includes("tmdb_integrator_secret")) {
-    db.run(`ALTER TABLE user_configs ADD COLUMN tmdb_integrator_secret TEXT`);
-  }
-  if (!columns.includes("mdblist_integrator_key")) {
-    db.run(`ALTER TABLE user_configs ADD COLUMN mdblist_integrator_key TEXT`);
-  }
-  if (!columns.includes("label")) {
-    db.run(`ALTER TABLE user_configs ADD COLUMN label TEXT`);
-  }
-  if (!columns.includes("password_hash")) {
-    db.run(`ALTER TABLE user_configs ADD COLUMN password_hash TEXT`);
-  }
-  if (!columns.includes("custom_badges_json")) {
-    db.run(`ALTER TABLE user_configs ADD COLUMN custom_badges_json TEXT NOT NULL DEFAULT '[]'`);
-  }
+  ensureConfigColumns(db);
 
   db.run(`
     CREATE TABLE IF NOT EXISTS listed_cast_photos (

@@ -55,12 +55,18 @@ import { inferTmdbCredentialParams } from "@/lib/tmdb-credential-infer";
 import {
   hasUnsavedSetupChanges,
   NO_KEY_CHANGES,
+  parseUnsentKeys,
+  savedProfileKeys,
+  type ProfileKeyFlags,
+  mapKeys,
+  NO_KEY_INPUTS,
   setupIntegratorPatch,
   setupKeyChanges,
   setupSnapshot,
   type SetupKeyChanges,
   type SetupKeyInputs,
 } from "@/lib/setup-dirty-state";
+import { tvdbKeyForProfile } from "@/lib/tvdb-credentials";
 import { isImdbId } from "@/lib/stremio-imdb-id";
 import type { ApiKeyProvider } from "@/lib/api-key-validate";
 import { parsePreviewTitles, type PreviewTitle } from "@/lib/preview-title-list";
@@ -105,6 +111,7 @@ const BROWSER_KEY_STORAGE: Record<ApiKeyProvider, string> = {
   tvdb: LS_TVDB,
 };
 const NEW_PROFILE_USERNAME = "POLIS profile";
+const LS_UNSENT_KEYS = "polis_unsent_keys";
 const LS_CATALOGS = "polis_user_catalogs";
 const LS_CATALOGS_CUSTOMIZED = "polis_catalogs_customized";
 
@@ -113,9 +120,22 @@ const PREVIEW_TITLES_DEBOUNCE_MS = 600;
 const CONFIG_FETCH_INIT = { credentials: "include" as const };
 
 const ARTWORK_KEY_NOTICE: Partial<Record<NonNullable<ArtworkSourceKey>, string>> = {
-  fanart: "Fanart.tv art needs a Fanart key in this browser. Add it under API keys or choose another source.",
-  tvdb: "TheTVDB art needs a TVDB key in this browser. Add it under API keys or choose another source.",
+  fanart: "Fanart.tv art needs a Fanart key. Add it under API keys or choose another source.",
+  tvdb: "TheTVDB art needs a TVDB key. Add it under API keys or choose another source.",
 };
+
+function profileKeyInputs(raw: SetupKeyInputs): SetupKeyInputs {
+  return { ...mapKeys((id) => raw[id].trim()), tvdb: tvdbKeyForProfile(raw.tvdb) ?? "" };
+}
+
+function readUnsentKeys(): Set<ApiKeyProvider> {
+  return parseUnsentKeys(localStorage.getItem(LS_UNSENT_KEYS));
+}
+
+function writeUnsentKeys(ids: ReadonlySet<ApiKeyProvider>): void {
+  if (ids.size > 0) localStorage.setItem(LS_UNSENT_KEYS, [...ids].join(","));
+  else localStorage.removeItem(LS_UNSENT_KEYS);
+}
 
 type BaselineSource = { query: string; catalogs: PolisCatalogDefinition[] | null; customBadges: CustomBadge[] };
 
@@ -158,8 +178,7 @@ export function SetupWorkspace(props: {
   const [tvdbInput, setTvdbInput] = useState("");
   const [configId, setConfigId] = useState<string | null>(props.fixedConfigId?.trim() || null);
   const [configHasPassword, setConfigHasPassword] = useState(false);
-  const [configHasTmdbKey, setConfigHasTmdbKey] = useState(false);
-  const [configHasMdblistKey, setConfigHasMdblistKey] = useState(false);
+  const [profileKeys, setProfileKeys] = useState<SetupKeyChanges>(NO_KEY_CHANGES);
   const [configExists, setConfigExists] = useState(false);
   const [installUrl, setInstallUrl] = useState<string | null>(null);
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
@@ -176,7 +195,7 @@ export function SetupWorkspace(props: {
   const [setupHydrated, setSetupHydrated] = useState(false);
   const [baselineSource, setBaselineSource] = useState<BaselineSource | null>(null);
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
-  const [sentKeyInputs, setSentKeyInputs] = useState<SetupKeyInputs>({ tmdb: "", mdblist: "" });
+  const [sentKeyInputs, setSentKeyInputs] = useState<SetupKeyInputs>(NO_KEY_INPUTS);
   const [profileKeyRemovals, setProfileKeyRemovals] = useState<SetupKeyChanges>(NO_KEY_CHANGES);
   const [artworkResetFrom, setArtworkResetFrom] = useState<ArtworkSourceKey>(null);
   const origin = props.initialOrigin.trim();
@@ -220,7 +239,9 @@ export function SetupWorkspace(props: {
       setMdblistInput(m);
       setFanartInput(f);
       setTvdbInput(t);
-      setSentKeyInputs({ tmdb: s.trim(), mdblist: m.trim() });
+      const inputs = profileKeyInputs({ tmdb: s, mdblist: m, fanart: f, tvdb: t });
+      const unsent = readUnsentKeys();
+      setSentKeyInputs(mapKeys((id) => (unsent.has(id) ? "" : inputs[id])));
       if (cid?.trim()) setConfigId(cid.trim());
       if (localStorage.getItem(LS_CATALOGS_CUSTOMIZED) === "1") {
         setCatalogsCustomized(true);
@@ -239,8 +260,7 @@ export function SetupWorkspace(props: {
     setConfigLoadFailed(false);
     if (!cid) {
       setConfigExists(false);
-      setConfigHasTmdbKey(false);
-      setConfigHasMdblistKey(false);
+      setProfileKeys(NO_KEY_CHANGES);
       if (catalogsHydrated) {
         setBaselineSource({ query: initialQueryString, catalogs: null, customBadges: [] });
         setOverlaySettled(true);
@@ -269,28 +289,22 @@ export function SetupWorkspace(props: {
           setConfigId(props.fixedConfigId?.trim() || null);
           if (!props.fixedConfigId?.trim()) clearStoredConfigId(cid);
           setConfigExists(false);
-          setConfigHasTmdbKey(false);
-          setConfigHasMdblistKey(false);
+          setProfileKeys(NO_KEY_CHANGES);
           setBaselineSource({ query: initialQueryString, catalogs: null, customBadges: [] });
           return;
         }
         setConfigExists(true);
-        const data = (await res.json()) as {
+        const data = (await res.json()) as ProfileKeyFlags & {
           catalogs?: PolisCatalogDefinition[];
           posterQuery?: string;
           hasPassword?: boolean;
-          hasTmdbIntegrator?: boolean;
-          hasMdblistIntegrator?: boolean;
           customBadges?: unknown;
         };
         if (cancelled) return;
         setConfigHasPassword(Boolean(data.hasPassword));
-        setConfigHasTmdbKey(Boolean(data.hasTmdbIntegrator));
-        setConfigHasMdblistKey(Boolean(data.hasMdblistIntegrator));
-        setSentKeyInputs((prev) => ({
-          tmdb: data.hasTmdbIntegrator ? prev.tmdb : "",
-          mdblist: data.hasMdblistIntegrator ? prev.mdblist : "",
-        }));
+        const saved = savedProfileKeys(data);
+        setProfileKeys(saved);
+        setSentKeyInputs((prev) => mapKeys((id) => (saved[id] ? prev[id] : "")));
         let baselineQuery = initialQueryString;
         if (typeof data.posterQuery === "string" && data.posterQuery.trim()) {
           const serverOverlay = parsePosterOverlayQuery(new URLSearchParams(data.posterQuery));
@@ -379,8 +393,10 @@ export function SetupWorkspace(props: {
     props.hasServerMdblist,
     browserArtworkKeys.mdblistApiKey,
   );
-  const hasProfileTmdb = configExists && configHasTmdbKey && !profileKeyRemovals.tmdb;
-  const hasProfileMdblist = configExists && configHasMdblistKey && !profileKeyRemovals.mdblist;
+  const hasProfileTmdb = configExists && profileKeys.tmdb && !profileKeyRemovals.tmdb;
+  const hasProfileMdblist = configExists && profileKeys.mdblist && !profileKeyRemovals.mdblist;
+  const hasProfileFanart = configExists && profileKeys.fanart && !profileKeyRemovals.fanart;
+  const hasProfileTvdb = configExists && profileKeys.tvdb && !profileKeyRemovals.tvdb;
   // Watchlist and list catalogs never fall back to the server key (see resolvePolisIntegratorAuth).
   const hasCatalogMdblist = Boolean(browserArtworkKeys.mdblistApiKey) || hasProfileMdblist;
   const needsMdblist = overlayUsesMdblist(overlay) || catalogsUseMdblist(selectedCatalogs);
@@ -452,10 +468,19 @@ export function SetupWorkspace(props: {
   const artworkKeys: ArtworkKeyAvailability = useMemo(
     () => ({
       hasTmdb: props.hasServerTmdb || Boolean(userAuthParams),
-      hasFanart: props.hasServerFanart || Boolean(fanartInput.trim()),
-      hasTvdb: props.hasServerTvdb || Boolean(tvdbInput.trim()),
+      hasFanart: props.hasServerFanart || hasProfileFanart || Boolean(fanartInput.trim()),
+      hasTvdb: props.hasServerTvdb || hasProfileTvdb || Boolean(tvdbInput.trim()),
     }),
-    [fanartInput, props.hasServerFanart, props.hasServerTmdb, props.hasServerTvdb, tvdbInput, userAuthParams],
+    [
+      fanartInput,
+      hasProfileFanart,
+      hasProfileTvdb,
+      props.hasServerFanart,
+      props.hasServerTmdb,
+      props.hasServerTvdb,
+      tvdbInput,
+      userAuthParams,
+    ],
   );
 
   const defaultCatalogSelection = useMemo(
@@ -528,6 +553,16 @@ export function SetupWorkspace(props: {
     }
   }, [artworkKeys, overlay.artwork, overlay.artworkMovie, overlay.artworkFallback]);
 
+  const keyInputs = useMemo(
+    () => profileKeyInputs({ tmdb: secretInput, mdblist: mdblistInput, fanart: fanartInput, tvdb: tvdbInput }),
+    [fanartInput, mdblistInput, secretInput, tvdbInput],
+  );
+  const keyChanges = useMemo(
+    () => setupKeyChanges(keyInputs, sentKeyInputs, profileKeyRemovals),
+    [keyInputs, profileKeyRemovals, sentKeyInputs],
+  );
+  const tvdbStaysInBrowser = tvdbInput.trim() !== "" && keyInputs.tvdb === "";
+
   const browserTmdbKey = userAuthParams ? secretInput.trim() : null;
   const previewCallerKeys = useMemo<PreviewCallerKeys>(
     () => ({
@@ -570,9 +605,15 @@ export function SetupWorkspace(props: {
   }, [catalogsHydrated, previewCallerKeys, previewProviders]);
   const previewCookieTag = previewCookie?.tag ?? null;
 
+  const browserHoldsOwnKeys = tvdbStaysInBrowser || Object.values(keyChanges).some(Boolean);
+  const profileCanRender = props.hasServerTmdb || profileKeys.tmdb;
   const profileHasMissingKey =
-    (configHasTmdbKey && !props.hasServerTmdb && !browserTmdbKey) ||
-    (configHasMdblistKey && !props.hasServerMdblist && !previewCallerKeys.mdblist);
+    (profileKeys.tmdb && !props.hasServerTmdb && !browserTmdbKey) ||
+    (profileKeys.mdblist && !props.hasServerMdblist && !previewCallerKeys.mdblist) ||
+    (profileCanRender &&
+      !browserHoldsOwnKeys &&
+      ((hasProfileFanart && !props.hasServerFanart && !previewCallerKeys.fanart) ||
+        (hasProfileTvdb && !props.hasServerTvdb && !previewCallerKeys.tvdb)));
   const useConfigScopedPreview = Boolean(configId && configExists && profileHasMissingKey);
 
   const previewForImdb = useCallback(
@@ -641,11 +682,6 @@ export function SetupWorkspace(props: {
 
   const patterns = origin ? aiometadataArtPatterns(origin, queryString) : null;
 
-  const keyChanges = useMemo(
-    () =>
-      setupKeyChanges({ tmdb: secretInput, mdblist: mdblistInput }, sentKeyInputs, profileKeyRemovals),
-    [mdblistInput, profileKeyRemovals, secretInput, sentKeyInputs],
-  );
   const currentSnapshot = useMemo(
     () => setupSnapshot(queryString, selectedCatalogs, keyChanges, savableBadges),
     [keyChanges, queryString, savableBadges, selectedCatalogs],
@@ -802,15 +838,13 @@ export function SetupWorkspace(props: {
     setConfigError(null);
     setPasswordDialogError(null);
     const sentSnapshot = setupSnapshot(queryString, selectedCatalogs, NO_KEY_CHANGES, savableBadges);
-    const sentKeys: SetupKeyInputs = { tmdb: secretInput.trim(), mdblist: mdblistInput.trim() };
     try {
-      const integrator = setupIntegratorPatch(
-        { tmdb: secretInput, mdblist: mdblistInput },
-        configExists ? profileKeyRemovals : NO_KEY_CHANGES,
-      );
-
       const existingConfigId =
         !forceCreate && configExists && configId?.trim() ? configId.trim() : undefined;
+
+      const integrator = existingConfigId
+        ? setupIntegratorPatch(keyInputs, profileKeyRemovals, sentKeyInputs)
+        : setupIntegratorPatch(keyInputs, NO_KEY_CHANGES);
 
       const body: Record<string, unknown> = {
         posterQuery: queryString,
@@ -830,7 +864,7 @@ export function SetupWorkspace(props: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const data = (await res.json().catch(() => ({}))) as {
+      const data = (await res.json().catch(() => ({}))) as ProfileKeyFlags & {
         configId?: string;
         error?: string;
         hasPassword?: boolean;
@@ -867,18 +901,18 @@ export function SetupWorkspace(props: {
       setConfigHasPassword(Boolean(data.hasPassword ?? true));
       try {
         localStorage.setItem(LS_CONFIG_ID, data.configId);
+        const unsent = readUnsentKeys();
+        for (const id of unsent) {
+          if (localStorage.getItem(BROWSER_KEY_STORAGE[id]) === keyInputs[id]) unsent.delete(id);
+        }
+        writeUnsentKeys(unsent);
       } catch {}
-      if (integrator.tmdbSecret !== undefined) setConfigHasTmdbKey(integrator.tmdbSecret !== null);
-      if (integrator.mdblistApiKey !== undefined) {
-        setConfigHasMdblistKey(integrator.mdblistApiKey !== null);
-      }
+      const savedKeys = savedProfileKeys(data);
+      setProfileKeys(savedKeys);
       setProfileKeyRemovals(NO_KEY_CHANGES);
       setInstallUrl(stremioUserInstallUrl(origin, data.configId));
       setSavedSnapshot(sentSnapshot);
-      setSentKeyInputs((prev) => ({
-        tmdb: integrator.tmdbSecret === null ? "" : sentKeys.tmdb || prev.tmdb,
-        mdblist: integrator.mdblistApiKey === null ? "" : sentKeys.mdblist || prev.mdblist,
-      }));
+      setSentKeyInputs((prev) => mapKeys((id) => (savedKeys[id] ? keyInputs[id] || prev[id] : "")));
     } catch {
       const message = "Network error saving config.";
       if (password !== undefined) {
@@ -904,19 +938,22 @@ export function SetupWorkspace(props: {
     try {
       if (trimmed) localStorage.setItem(BROWSER_KEY_STORAGE[id], trimmed);
       else localStorage.removeItem(BROWSER_KEY_STORAGE[id]);
+      const unsent = readUnsentKeys();
+      if (trimmed) unsent.add(id);
+      else unsent.delete(id);
+      writeUnsentKeys(unsent);
     } catch {}
   }
 
   function saveBrowserKey(id: ApiKeyProvider, value: string) {
     storeBrowserKey(id, value);
-    if (id === "tmdb" || id === "mdblist") {
-      setProfileKeyRemovals((prev) => ({ ...prev, [id]: false }));
-    }
+    const staysInBrowser = id === "tvdb" && tvdbKeyForProfile(value) == null;
+    setProfileKeyRemovals((prev) => ({ ...prev, [id]: staysInBrowser && profileKeys[id] }));
   }
 
   function removeKey(id: ApiKeyProvider) {
     storeBrowserKey(id, "");
-    if ((id === "tmdb" && configHasTmdbKey) || (id === "mdblist" && configHasMdblistKey)) {
+    if (profileKeys[id]) {
       setProfileKeyRemovals((prev) => ({ ...prev, [id]: true }));
     }
   }
@@ -1104,8 +1141,13 @@ export function SetupWorkspace(props: {
               hasServer: props.hasServerMdblist,
               hasProfile: hasProfileMdblist,
             },
-            fanart: { browserValue: fanartInput, hasServer: props.hasServerFanart, hasProfile: false },
-            tvdb: { browserValue: tvdbInput, hasServer: props.hasServerTvdb, hasProfile: false },
+            fanart: { browserValue: fanartInput, hasServer: props.hasServerFanart, hasProfile: hasProfileFanart },
+            tvdb: {
+              browserValue: tvdbInput,
+              hasServer: props.hasServerTvdb,
+              hasProfile: hasProfileTvdb,
+              browserOnly: tvdbStaysInBrowser,
+            },
           }}
           mdblistRequired={needsMdblist}
           onRemove={removeKey}

@@ -1,5 +1,6 @@
 import type { CustomBadge } from "@/lib/custom-badges";
 import { customBadgesFingerprint } from "@/lib/custom-badges-fingerprint";
+import { purgePosterArtworkMemoryForConfig } from "@/lib/poster-artwork-cache";
 import { posterDiskExtension } from "@/lib/poster-output-format";
 import { POLIS_RENDERER_REVISION } from "@/lib/polis-renderer";
 import { polisCacheScope } from "@/lib/polis-cache-path";
@@ -118,6 +119,7 @@ export function purgePosterMemoryCacheForConfig(configId: string): void {
   for (const key of memory.keys()) {
     if (key.startsWith(prefix)) memory.delete(key);
   }
+  purgePosterArtworkMemoryForConfig(configId);
 }
 
 function rememberInMemory(cacheKey: string, image: Buffer): void {

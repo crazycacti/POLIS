@@ -11,12 +11,17 @@ export function fanartAuthToSearchParams(apiKey: string): URLSearchParams {
   return p;
 }
 
-export function resolveFanartAuth(request: NextRequest): ResolvedFanartAuth | null {
+export function resolveFanartAuth(
+  request: NextRequest,
+  profileKey: string | null = null,
+): ResolvedFanartAuth | null {
   const q = request.nextUrl.searchParams;
   const fromQuery = q.get("fanart_api_key")?.trim();
   if (fromQuery) {
     return { apiKey: fromQuery, embedInArtworkUrls: true };
   }
+
+  if (profileKey) return { apiKey: profileKey, embedInArtworkUrls: false };
 
   const envKey = process.env.FANART_API_KEY?.trim();
   if (envKey) {

@@ -26,6 +26,8 @@ export type StoredPolisConfig = {
   catalogs: PolisCatalogDefinition[];
   tmdbIntegratorSecret: string | null;
   mdblistIntegratorKey: string | null;
+  fanartIntegratorKey: string | null;
+  tvdbIntegratorKey: string | null;
   hasPassword: boolean;
   customBadges: CustomBadge[];
   createdAt: number;
@@ -35,40 +37,40 @@ export type StoredPolisConfig = {
 export type PolisConfigIntegratorPatch = {
   tmdbSecret?: string | null;
   mdblistApiKey?: string | null;
+  fanartApiKey?: string | null;
+  tvdbApiKey?: string | null;
 };
 
-type Row = {
+const KEY_COLUMNS = {
+  tmdbSecret: "tmdb_integrator_secret",
+  mdblistApiKey: "mdblist_integrator_key",
+  fanartApiKey: "fanart_integrator_key",
+  tvdbApiKey: "tvdb_integrator_key",
+} as const satisfies Record<keyof PolisConfigIntegratorPatch, string>;
+
+const KEY_FIELDS = Object.keys(KEY_COLUMNS) as (keyof typeof KEY_COLUMNS)[];
+const KEY_COLUMN_LIST = KEY_FIELDS.map((field) => KEY_COLUMNS[field]).join(", ");
+const KEY_COLUMN_ASSIGNMENTS = KEY_FIELDS.map((field) => `${KEY_COLUMNS[field]} = ?`).join(", ");
+
+type KeyColumns = Record<(typeof KEY_COLUMNS)[keyof typeof KEY_COLUMNS], string | null>;
+
+type Row = KeyColumns & {
   id: string;
   label: string | null;
   poster_query: string;
   manifest_kind: string;
   catalogs_json: string;
-  tmdb_integrator_secret: string | null;
-  mdblist_integrator_key: string | null;
   password_hash: string | null;
   custom_badges_json: string | null;
   created_at: number;
   updated_at: number;
 };
 
-function normalizeIntegratorSecret(value: string | null | undefined): string | null {
-  if (value === undefined) return null;
-  const trimmed = value?.trim() ?? "";
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function applyIntegratorPatch(
-  existing: { tmdb: string | null; mdblist: string | null },
-  patch: PolisConfigIntegratorPatch | undefined,
-): { tmdb: string | null; mdblist: string | null } {
-  if (!patch) return existing;
-  return {
-    tmdb: patch.tmdbSecret !== undefined ? normalizeIntegratorSecret(patch.tmdbSecret) : existing.tmdb,
-    mdblist:
-      patch.mdblistApiKey !== undefined
-        ? normalizeIntegratorSecret(patch.mdblistApiKey)
-        : existing.mdblist,
-  };
+function sealedKeyValues(patch: PolisConfigIntegratorPatch = {}, stored?: KeyColumns | null): (string | null)[] {
+  return KEY_FIELDS.map((field) => {
+    const value = patch[field];
+    return value === undefined ? (stored?.[KEY_COLUMNS[field]] ?? null) : sealSecret(value?.trim() || null);
+  });
 }
 
 function manifestKindFromCatalogs(catalogs: PolisCatalogDefinition[]): PolisManifestKind {
@@ -87,6 +89,8 @@ function rowToConfig(row: Row): StoredPolisConfig {
     catalogs,
     tmdbIntegratorSecret: openSecret(row.tmdb_integrator_secret?.trim() || null),
     mdblistIntegratorKey: openSecret(row.mdblist_integrator_key?.trim() || null),
+    fanartIntegratorKey: openSecret(row.fanart_integrator_key?.trim() || null),
+    tvdbIntegratorKey: openSecret(row.tvdb_integrator_key?.trim() || null),
     hasPassword: Boolean(row.password_hash?.trim()),
     customBadges: parseStoredCustomBadges(row.custom_badges_json),
     createdAt: row.created_at,
@@ -116,13 +120,11 @@ export function getPolisConfig(configId: string): StoredPolisConfig | null {
 }
 
 function sealPlaintextKeys(row: Row): void {
-  const tmdb = row.tmdb_integrator_secret?.trim() || null;
-  const mdblist = row.mdblist_integrator_key?.trim() || null;
-  const needs = (value: string | null) => value != null && !isSealedSecret(value);
-  if ((!needs(tmdb) && !needs(mdblist)) || !hasStoredSecretKey()) return;
+  const stored = KEY_FIELDS.map((field) => row[KEY_COLUMNS[field]]?.trim() || null);
+  if (!stored.some((value) => value != null && !isSealedSecret(value)) || !hasStoredSecretKey()) return;
   getPolisDb()
-    .query(`UPDATE user_configs SET tmdb_integrator_secret = ?, mdblist_integrator_key = ? WHERE id = ?`)
-    .run(sealSecret(tmdb), sealSecret(mdblist), row.id);
+    .query(`UPDATE user_configs SET ${KEY_COLUMN_ASSIGNMENTS} WHERE id = ?`)
+    .run(...stored.map(sealSecret), row.id);
 }
 
 export function createPolisConfig(params: {
@@ -140,16 +142,15 @@ export function createPolisConfig(params: {
   const catalogs = params.catalogs ?? [];
   const manifestKind = manifestKindFromCatalogs(catalogs);
   const catalogsJson = serializePolisCatalogDefinitions(catalogs);
-  const integrator = applyIntegratorPatch({ tmdb: null, mdblist: null }, params.integrator);
   const label = normalizeConfigLabel(params.label);
   getPolisDb()
     .query(
       `INSERT INTO user_configs (
          id, label, poster_query, manifest_kind, catalogs_json,
-         tmdb_integrator_secret, mdblist_integrator_key, password_hash,
+         ${KEY_COLUMN_LIST}, password_hash,
          custom_badges_json, created_at, updated_at
        )
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ${KEY_FIELDS.map(() => "?").join(", ")}, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -157,8 +158,7 @@ export function createPolisConfig(params: {
       posterQuery,
       manifestKind,
       catalogsJson,
-      sealSecret(integrator.tmdb),
-      sealSecret(integrator.mdblist),
+      ...sealedKeyValues(params.integrator),
       params.passwordHash,
       serializeCustomBadges(params.customBadges ?? []),
       now,
@@ -200,27 +200,10 @@ export function updatePolisConfig(
   const catalogs = params.catalogs !== undefined ? params.catalogs : existing.catalogs;
   const manifestKind = manifestKindFromCatalogs(catalogs);
   const catalogsJson = serializePolisCatalogDefinitions(catalogs);
-  const integrator = applyIntegratorPatch(
-    {
-      tmdb: existing.tmdbIntegratorSecret,
-      mdblist: existing.mdblistIntegratorKey,
-    },
-    params.integrator,
-  );
   const storedKeys = getPolisDb()
-    .query<Pick<Row, "tmdb_integrator_secret" | "mdblist_integrator_key">, [string]>(
-      "SELECT tmdb_integrator_secret, mdblist_integrator_key FROM user_configs WHERE id = ?",
-    )
+    .query<KeyColumns, [string]>(`SELECT ${KEY_COLUMN_LIST} FROM user_configs WHERE id = ?`)
     .get(configId);
-  // Keys this save does not touch keep their stored bytes, so a key that cannot be decrypted right now is not wiped.
-  const tmdbColumn =
-    params.integrator?.tmdbSecret !== undefined
-      ? sealSecret(integrator.tmdb)
-      : (storedKeys?.tmdb_integrator_secret ?? null);
-  const mdblistColumn =
-    params.integrator?.mdblistApiKey !== undefined
-      ? sealSecret(integrator.mdblist)
-      : (storedKeys?.mdblist_integrator_key ?? null);
+  const keyValues = sealedKeyValues(params.integrator, storedKeys);
   const label =
     params.label !== undefined
       ? normalizeConfigLabel(params.label) ?? existing.label
@@ -234,7 +217,7 @@ export function updatePolisConfig(
       .query(
         `UPDATE user_configs
          SET label = ?, poster_query = ?, manifest_kind = ?, catalogs_json = ?,
-             tmdb_integrator_secret = ?, mdblist_integrator_key = ?,
+             ${KEY_COLUMN_ASSIGNMENTS},
              password_hash = ?, custom_badges_json = ?, updated_at = ?
          WHERE id = ?`,
       )
@@ -243,8 +226,7 @@ export function updatePolisConfig(
         posterQuery,
         manifestKind,
         catalogsJson,
-        tmdbColumn,
-        mdblistColumn,
+        ...keyValues,
         passwordHash,
         customBadgesJson,
         now,
@@ -255,7 +237,7 @@ export function updatePolisConfig(
       .query(
         `UPDATE user_configs
          SET label = ?, poster_query = ?, manifest_kind = ?, catalogs_json = ?,
-             tmdb_integrator_secret = ?, mdblist_integrator_key = ?,
+             ${KEY_COLUMN_ASSIGNMENTS},
              custom_badges_json = ?, updated_at = ?
          WHERE id = ?`,
       )
@@ -264,8 +246,7 @@ export function updatePolisConfig(
         posterQuery,
         manifestKind,
         catalogsJson,
-        tmdbColumn,
-        mdblistColumn,
+        ...keyValues,
         customBadgesJson,
         now,
         configId,
