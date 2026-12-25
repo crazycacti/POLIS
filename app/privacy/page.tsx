@@ -18,8 +18,8 @@ export default function PrivacyPage() {
         <h2 className={headingClass}>What a profile stores</h2>
         <p className={textClass}>
           When you save a profile, the server stores its poster and catalog settings, the profile name, the text of
-          your own badges, the TMDB and MDBList keys you save in it, and a hash of its password. Saved keys are
-          encrypted. POLIS has no accounts, emails or names.
+          your own badges, the TMDB, MDBList, Fanart.tv and TheTVDB keys you save in it, and a hash of its password.
+          Saved keys are encrypted. POLIS has no accounts, emails or names.
         </p>
       </section>
 
