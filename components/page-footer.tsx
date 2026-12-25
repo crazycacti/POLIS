@@ -7,7 +7,7 @@ const LINKS = [
 
 export function PageFooter() {
   return (
-    <footer className="border-t border-white/5">
+    <footer className="sticky top-[100dvh] border-t border-white/5">
       <div className="polis-page-row mx-auto flex gap-6 px-4 py-4 text-sm sm:px-6">
         {LINKS.map((link) => (
           <Link

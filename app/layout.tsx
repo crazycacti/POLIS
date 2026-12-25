@@ -48,7 +48,7 @@ export default function RootLayout({
       <head>
         <SiteJsonLd />
       </head>
-      <body className={`${geistSans.variable} ${geistMono.variable} font-sans`}>
+      <body className={`${geistSans.variable} ${geistMono.variable} min-h-dvh font-sans`}>
         <SiteNav />
         {children}
         <PageFooter />
