@@ -21,6 +21,7 @@ import { DEGRADED_POSTER_TTL_SEC, renderPosterForImdbCached } from "@/lib/poster
 import { resolvePolisIntegratorAuth, serverKeyProfileFor } from "@/lib/stremio-integrator-auth";
 import { resolveTmdbAuth } from "@/lib/tmdb-auth";
 import { stremioCorsHeaders } from "@/lib/stremio-cors";
+import { upstreamFailureResponse } from "@/lib/upstream-failure-response";
 
 export async function handlePosterDefaultRequest(
   request: NextRequest,
@@ -82,7 +83,7 @@ async function handlePosterDefaultRequestInner(
     if (error instanceof RenderLimitedError) {
       return new NextResponse("Too many new posters", renderLimitedResponseInit(error, stremioCorsHeaders()));
     }
-    throw error;
+    return upstreamFailureResponse(imdbId, error);
   }
 
   if (!cached) {

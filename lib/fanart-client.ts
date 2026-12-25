@@ -29,12 +29,12 @@ export function pickFanartPoster(
   const lang = language.split("-")[0]?.toLowerCase() ?? "en";
 
   if (preferTextless) {
-    return fanartCandidate(assets.find(isTextlessFanartAsset) ?? assets.find((a) => a.url));
+    return fanartCandidate(assets.find(isTextlessFanartAsset)) ?? pickFanartPoster(assets, language);
   }
 
-  const localized = assets.find(
-    (a) => (a.lang ?? a.iso_639_1 ?? "").toLowerCase() === lang && a.url,
-  );
+  const inLanguage = (wanted: string) =>
+    assets.find((a) => a.url && (a.lang ?? a.iso_639_1 ?? "").toLowerCase() === wanted);
+  const localized = inLanguage(lang) ?? inLanguage(FANART_ENGLISH_CODE);
   if (localized) return fanartCandidate(localized);
 
   const anyTitled = assets.find((a) => {

@@ -1,12 +1,11 @@
 import sharp from "sharp";
 
 import type { ArtworkCandidate } from "@/lib/artwork-candidate";
-import { fetchArtworkBytes } from "@/lib/artwork-url-allow";
+import { firstLoadableArtwork, type FirstArtwork } from "@/lib/artwork-download";
 import { ensurePolisSharpConfigured } from "@/lib/polis-sharp-config";
 import type { TmdbCredential } from "@/lib/tmdb-auth";
-import { tmdbApiGet } from "@/lib/tmdb-api-get";
+import { tmdbApiGetOrThrow } from "@/lib/tmdb-api-get";
 import { TMDB_IMAGES_TTL_SEC, type ResolvedTitle, type TmdbBackdropImage } from "@/lib/tmdb-resolve";
-import { fetchUpstream } from "@/lib/upstream-fetch";
 import { withPolisRenderLimit } from "@/lib/polis-render-limit";
 
 export const LANDSCAPE_WIDTH = 960;
@@ -60,7 +59,7 @@ async function fetchTmdbBackdrops(
   const kind = resolved.stremioType === "movie" ? "movie" : "tv";
   const url = new URL(`https://api.themoviedb.org/3/${kind}/${resolved.tmdbNumericId}/images`);
   url.searchParams.set("include_image_language", "null");
-  const raw = await tmdbApiGet(url, credential, { ttlSec: TMDB_IMAGES_TTL_SEC });
+  const raw = await tmdbApiGetOrThrow(url, credential, { ttlSec: TMDB_IMAGES_TTL_SEC });
   if (!raw || typeof raw !== "object") return [];
   const backdrops = (raw as { backdrops?: unknown }).backdrops;
   return Array.isArray(backdrops) ? (backdrops as TmdbBackdropImage[]) : [];
@@ -89,26 +88,20 @@ export async function fetchLandscapeBase(params: {
   resolved: ResolvedTitle;
   credential: TmdbCredential;
   onArtCandidate?: (textless: boolean) => void;
-}): Promise<{ buffer: Buffer; textless: boolean } | null> {
+}): Promise<FirstArtwork> {
   let candidates: ArtworkCandidate[];
   try {
     candidates = await resolveLandscapeCandidates(params.resolved, params.credential);
   } catch (error) {
     console.warn(`[polis] landscape backdrop lookup failed for ${params.imdbId}`, error);
-    return null;
+    return { art: null, skippedUnavailable: true };
   }
-  for (const candidate of candidates) {
-    params.onArtCandidate?.(candidate.textless);
-    try {
-      const input = await fetchArtworkBytes(candidate.url, (target, init) => fetchUpstream(target, init));
-      if (input) {
-        return { buffer: await withPolisRenderLimit(() => fitLandscapeCanvas(input)), textless: candidate.textless };
-      }
-    } catch (error) {
-      console.warn(`[polis] landscape backdrop failed for ${params.imdbId}`, error);
-    }
-  }
-  return null;
+  return firstLoadableArtwork({
+    imdbId: params.imdbId,
+    candidates,
+    fit: (input) => withPolisRenderLimit(() => fitLandscapeCanvas(input)),
+    onArtCandidate: params.onArtCandidate,
+  });
 }
 
 export async function landscapeFromPortrait(portrait: Buffer): Promise<Buffer> {

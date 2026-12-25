@@ -60,11 +60,9 @@ export async function readArtworkResponseBytes(
 const ARTWORK_MAX_REDIRECTS = 3;
 const ARTWORK_DOWNLOAD_TIMEOUT_MS = 20_000;
 
-export async function fetchArtworkBytes(
-  raw: string,
-  fetchFn: (url: URL, init: RequestInit) => Promise<Response>,
-  maxBytes = ARTWORK_MAX_BYTES,
-): Promise<Buffer | null> {
+type ArtworkFetch = (url: URL, init: RequestInit) => Promise<Response>;
+
+export async function fetchArtworkResponse(raw: string, fetchFn: ArtworkFetch): Promise<Response | null> {
   let url = parseAllowedArtworkUrl(raw);
   const signal = AbortSignal.timeout(ARTWORK_DOWNLOAD_TIMEOUT_MS);
   for (let hop = 0; url && hop <= ARTWORK_MAX_REDIRECTS; hop += 1) {
@@ -75,11 +73,21 @@ export async function fetchArtworkBytes(
       url = location ? parseAllowedArtworkUrl(new URL(location, url).toString()) : null;
       continue;
     }
-    if (!response.ok) {
-      await response.body?.cancel();
-      return null;
-    }
-    return readArtworkResponseBytes(response, maxBytes);
+    return response;
   }
   return null;
+}
+
+export async function fetchArtworkBytes(
+  raw: string,
+  fetchFn: ArtworkFetch,
+  maxBytes = ARTWORK_MAX_BYTES,
+): Promise<Buffer | null> {
+  const response = await fetchArtworkResponse(raw, fetchFn);
+  if (!response) return null;
+  if (!response.ok) {
+    await response.body?.cancel();
+    return null;
+  }
+  return readArtworkResponseBytes(response, maxBytes);
 }

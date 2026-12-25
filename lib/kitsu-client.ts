@@ -1,4 +1,5 @@
 import {
+  ANIME_ARTWORK_FAILURE_TTL_MS,
   ANIME_ARTWORK_MISSING_TTL_MS,
   ANIME_ARTWORK_TTL_MS,
   animeSearchCacheKey,
@@ -65,6 +66,7 @@ export async function fetchKitsuPosterUrl(ctx: AnimeSearchContext): Promise<Artw
     cacheKey: animeSearchCacheKey("search", ctx.title),
     ttlMs: ANIME_ARTWORK_TTL_MS,
     negativeTtlMs: ANIME_ARTWORK_MISSING_TTL_MS,
+    failureTtlMs: ANIME_ARTWORK_FAILURE_TTL_MS,
     label: "anime search",
     request: () =>
       fetchUpstream(url, {

@@ -11,7 +11,7 @@ import type {
   PosterArtworkSource,
 } from "@/lib/poster-query";
 import type { TmdbCredential } from "@/lib/tmdb-auth";
-import { tmdbApiGet } from "@/lib/tmdb-api-get";
+import { tmdbApiGetOrThrow } from "@/lib/tmdb-api-get";
 import { TMDB_IMAGES_TTL_SEC, tmdbIncludeImageLanguage, type ResolvedTitle } from "@/lib/tmdb-resolve";
 import { fetchTvdbSeriesPoster } from "@/lib/tvdb-client";
 import type { TvdbCredentials } from "@/lib/tvdb-credentials";
@@ -65,7 +65,7 @@ async function fetchTmdbPosterRows(
   const kind = resolved.stremioType === "movie" ? "movie" : "tv";
   const url = new URL(`https://api.themoviedb.org/3/${kind}/${resolved.tmdbNumericId}/images`);
   if (includeImageLanguage) url.searchParams.set("include_image_language", includeImageLanguage);
-  const raw = await tmdbApiGet(url, credential, { ttlSec: TMDB_IMAGES_TTL_SEC });
+  const raw = await tmdbApiGetOrThrow(url, credential, { ttlSec: TMDB_IMAGES_TTL_SEC });
   if (!raw || typeof raw !== "object") return [];
   return (raw as { posters?: TmdbImageRow[] }).posters ?? [];
 }
@@ -82,25 +82,21 @@ export async function fetchTmdbImagePosters(
   return fetchTmdbPosterRows(resolved, credential, null);
 }
 
-function pickTmdbImagesPosterPath(
-  posters: TmdbImageRow[],
-  language: string,
-  preferTextless: boolean,
-): string | null {
-  return pickTmdbPosterPath(posters, language, preferTextless);
+async function tmdbPosterRows(ctx: ArtworkResolveContext): Promise<TmdbImageRow[]> {
+  if (ctx.tmdbPosters) return ctx.tmdbPosters;
+  try {
+    return await fetchTmdbImagePosters(ctx.resolved, ctx.credential, ctx.language);
+  } catch (error) {
+    console.warn(`[polis] tmdb poster list failed for ${ctx.imdbId}`, error);
+    ctx.lookups.degraded = true;
+    return ctx.resolved.posterImages ?? [];
+  }
 }
 
-async function resolveTmdbPoster(
-  resolved: ResolvedTitle,
-  credential: TmdbCredential,
-  language: string,
-  preferTextless: boolean,
-  tmdbPosters?: TmdbImageRow[] | null,
-): Promise<ArtworkCandidate | null> {
-  const posters =
-    tmdbPosters ?? (await fetchTmdbImagePosters(resolved, credential, language));
-  const tmdbFromImages = pickTmdbImagesPosterPath(posters, language, preferTextless);
-  const tmdbPath = tmdbFromImages ?? resolved.posterPath;
+async function resolveTmdbPoster(ctx: ArtworkResolveContext): Promise<ArtworkCandidate | null> {
+  const posters = await tmdbPosterRows(ctx);
+  const tmdbFromImages = pickTmdbPosterPath(posters, ctx.language, ctx.preferTextlessArtwork);
+  const tmdbPath = tmdbFromImages ?? ctx.resolved.posterPath;
   if (!tmdbPath) return null;
   const textless = posters.some((p) => p.file_path === tmdbPath && isTextlessTmdbPoster(p));
   return { url: `${TMDB_POSTER_BASE_URL}${tmdbPath}`, textless };
@@ -145,6 +141,8 @@ async function resolveFanartPoster(ctx: ArtworkResolveContext): Promise<ArtworkC
   }));
 }
 
+const ANIME_SOURCES: ReadonlySet<string> = new Set(["anilist", "kitsu", "mal"]);
+
 function animeContext(resolved: ResolvedTitle): AnimeSearchContext {
   return { title: resolved.title, releaseYear: resolved.releaseYear };
 }
@@ -157,28 +155,9 @@ async function urlForArtworkSource(
     return untexted(metahubPosterUrl(ctx.imdbId));
   }
 
-  if (source === "tmdb") {
-    return resolveTmdbPoster(
-      ctx.resolved,
-      ctx.credential,
-      ctx.language,
-      ctx.preferTextlessArtwork,
-      ctx.tmdbPosters,
-    );
-  }
+  if (source === "tmdb") return resolveTmdbPoster(ctx);
 
-  if (source === "fanart") {
-    return (
-      (await resolveFanartPoster(ctx)) ??
-      resolveTmdbPoster(
-        ctx.resolved,
-        ctx.credential,
-        ctx.language,
-        ctx.preferTextlessArtwork,
-        ctx.tmdbPosters,
-      )
-    );
-  }
+  if (source === "fanart") return (await resolveFanartPoster(ctx)) ?? resolveTmdbPoster(ctx);
 
   if (source === "tvdb") {
     if (ctx.resolved.stremioType !== "series") return null;
@@ -190,6 +169,8 @@ async function urlForArtworkSource(
       preferTextless: ctx.preferTextlessArtwork,
     }));
   }
+
+  if (ANIME_SOURCES.has(source) && ctx.resolved.animation === false) return null;
 
   if (source === "anilist") {
     return noteUrlLookup(ctx, await fetchAnilistPosterUrl(animeContext(ctx.resolved)));
@@ -203,15 +184,7 @@ async function urlForArtworkSource(
     return noteUrlLookup(ctx, await fetchJikanPosterUrl(animeContext(ctx.resolved)));
   }
 
-  const fanart = await resolveFanartPoster(ctx);
-  if (fanart) return fanart;
-  return resolveTmdbPoster(
-    ctx.resolved,
-    ctx.credential,
-    ctx.language,
-    ctx.preferTextlessArtwork,
-    ctx.tmdbPosters,
-  );
+  return (await resolveFanartPoster(ctx)) ?? resolveTmdbPoster(ctx);
 }
 
 async function urlForArtworkSourceSafe(
@@ -297,6 +270,11 @@ export async function resolvePosterImageCandidates(params: {
     for (const alt of metahubPosterUrls(params.imdbId)) {
       urls.push({ url: alt, textless: false });
     }
+  }
+
+  if (urls.length === 0 && source !== "tmdb") {
+    const tmdb = await urlForArtworkSourceSafe("tmdb", ctx);
+    if (tmdb) urls.push(tmdb);
   }
 
   return { candidates: dedupeCandidates(urls), degraded: ctx.lookups.degraded };

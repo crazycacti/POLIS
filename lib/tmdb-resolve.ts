@@ -6,7 +6,7 @@ import {
 } from "@/lib/tmdb-credits";
 import type { TmdbCastMember, TmdbCreatedBy } from "@/lib/tmdb-credits-parse";
 import { fetchTmdbSeriesVideos, type StremioMetaVideo } from "@/lib/tmdb-series-videos";
-import { tmdbApiGet } from "@/lib/tmdb-api-get";
+import { tmdbApiGetOrThrow } from "@/lib/tmdb-api-get";
 import { polisCacheRoot } from "@/lib/polis-cache-path";
 import { polisDiskCacheEnabled, readPolisDiskJsonEntry, writePolisDiskJson } from "@/lib/polis-disk-cache";
 
@@ -24,7 +24,7 @@ type MovieDetailsJson = {
   backdrop_path?: string | null;
   vote_average?: number;
   vote_count?: number;
-  genres?: { name?: string }[];
+  genres?: { id?: number; name?: string }[];
   release_date?: string;
   first_air_date?: string;
   last_air_date?: string;
@@ -95,6 +95,7 @@ export type ResolvedTitle = {
   posterImages?: TmdbPosterImage[];
   backdropImages?: TmdbBackdropImage[];
   logoPaths?: string[];
+  animation?: boolean;
   partial?: boolean;
 };
 
@@ -119,7 +120,7 @@ export async function resolveTitleFromImdb(params: {
       "append_to_response",
       stremioType === "movie" ? "release_dates,credits" : "content_ratings,aggregate_credits",
     );
-    return tmdbApiGet(detailsUrl, credential);
+    return tmdbApiGetOrThrow(detailsUrl, credential);
   };
   let detailsRaw = await metaDetails(tmdbId);
   if (!detailsRaw && hinted != null) {
@@ -154,6 +155,7 @@ export async function resolveTitleFromImdb(params: {
   }
 
   const d = detailsRaw as MovieDetailsJson;
+  let episodesIncomplete = false;
   const [logo, externalIds, videos] = await Promise.all([
     optionalLookup(fetchLogoPath("tv", tmdbId, credential, language)),
     optionalLookup(fetchExternalIds("tv", tmdbId, credential)),
@@ -163,6 +165,9 @@ export async function resolveTitleFromImdb(params: {
       credential,
       language,
       seasonCount: d.number_of_seasons ?? 0,
+      onIncomplete: () => {
+        episodesIncomplete = true;
+      },
     }),
   ]);
   const credits = creditsBlockFromDetails(d);
@@ -177,7 +182,7 @@ export async function resolveTitleFromImdb(params: {
       videos,
       credits,
     ),
-    partial: logo.failed || externalIds.failed,
+    partial: logo.failed || externalIds.failed || episodesIncomplete,
   };
 }
 
@@ -277,6 +282,7 @@ function mapResolved(
         : null,
     voteCount: typeof d.vote_count === "number" ? d.vote_count : null,
     genreNames: genres,
+    animation: d.genres?.length ? d.genres.some((genre) => genre.id === TMDB_ANIMATION_GENRE_ID) : undefined,
     cast,
     castMembers,
     directors,
@@ -294,16 +300,22 @@ async function fetchExternalIds(
   credential: TmdbCredential,
 ): Promise<ExternalIdsJson | null> {
   const url = new URL(`https://api.themoviedb.org/3/${kind}/${tmdbId}/external_ids`);
-  const raw = await tmdbApiGet(url, credential);
+  const raw = await tmdbApiGetOrThrow(url, credential);
   if (!raw || typeof raw !== "object") return null;
   return raw as ExternalIdsJson;
 }
 
 export const TMDB_IMAGES_TTL_SEC = 7 * 24 * 60 * 60;
 
+const DEFAULT_LANGUAGE = "en";
+const TMDB_ANIMATION_GENRE_ID = 16;
+
+function primaryLanguage(language: string): string {
+  return language.split("-")[0]?.trim().toLowerCase() || DEFAULT_LANGUAGE;
+}
+
 export function tmdbIncludeImageLanguage(language: string): string {
-  const primary = language.split("-")[0]?.trim().toLowerCase() || "en";
-  return [...new Set([primary, "en", "null", "xx"])].join(",");
+  return [...new Set([primaryLanguage(language), DEFAULT_LANGUAGE, "null", "xx"])].join(",");
 }
 
 async function fetchTmdbLogos(
@@ -314,7 +326,7 @@ async function fetchTmdbLogos(
 ): Promise<LogoImageJson[]> {
   const url = new URL(`https://api.themoviedb.org/3/${kind}/${tmdbId}/images`);
   if (includeImageLanguage) url.searchParams.set("include_image_language", includeImageLanguage);
-  const raw = await tmdbApiGet(url, credential, { ttlSec: TMDB_IMAGES_TTL_SEC });
+  const raw = await tmdbApiGetOrThrow(url, credential, { ttlSec: TMDB_IMAGES_TTL_SEC });
   if (!raw || typeof raw !== "object") return [];
   return (raw as ImagesJson).logos ?? [];
 }
@@ -326,15 +338,16 @@ async function fetchLogoPath(
   language: string,
 ): Promise<string | null> {
   const preferred = await fetchTmdbLogos(kind, tmdbId, credential, tmdbIncludeImageLanguage(language));
-  if (preferred.length > 0) return pickLogoPath(preferred);
-  return pickLogoPath(await fetchTmdbLogos(kind, tmdbId, credential, null));
+  if (preferred.length > 0) return pickLogoPath(preferred, language);
+  return pickLogoPath(await fetchTmdbLogos(kind, tmdbId, credential, null), language);
 }
 
-function pickLogoPath(rawLogos: LogoImageJson[] | undefined): string | null {
-  return rankLogoPaths(rawLogos)[0] ?? null;
+function pickLogoPath(rawLogos: LogoImageJson[] | undefined, language: string): string | null {
+  return rankLogoPaths(rawLogos, language)[0] ?? null;
 }
 
-export function rankLogoPaths(rawLogos: LogoImageJson[] | undefined): string[] {
+export function rankLogoPaths(rawLogos: LogoImageJson[] | undefined, language: string): string[] {
+  const primary = primaryLanguage(language);
   const logos = (rawLogos ?? []).filter((l) => l.file_path?.trim());
 
   const score = (l: LogoImageJson): number => {
@@ -346,7 +359,9 @@ export function rankLogoPaths(rawLogos: LogoImageJson[] | undefined): string[] {
     return s;
   };
 
-  logos.sort((a, b) => score(b) - score(a));
+  const inChosenLanguage = (l: LogoImageJson) => primary !== DEFAULT_LANGUAGE && l.iso_639_1 === primary;
+
+  logos.sort((a, b) => Number(inChosenLanguage(b)) - Number(inChosenLanguage(a)) || score(b) - score(a));
   return logos.map((l) => l.file_path!);
 }
 
@@ -428,7 +443,7 @@ async function findTmdbResults(imdbId: string, credential: TmdbCredential, langu
   const findUrl = new URL(`https://api.themoviedb.org/3/find/${encodeURIComponent(imdbId)}`);
   findUrl.searchParams.set("external_source", "imdb_id");
   findUrl.searchParams.set("language", language);
-  const findRaw = await tmdbApiGet(findUrl, credential);
+  const findRaw = await tmdbApiGetOrThrow(findUrl, credential);
   return findRaw ? (findRaw as FindResponse) : null;
 }
 
@@ -479,7 +494,7 @@ export async function resolveTitleForArtwork(
     const movie = hit.stremioType === "movie";
     const detailsUrl = new URL(`https://api.themoviedb.org/3/${movie ? "movie" : "tv"}/${tmdbId}`);
     setArtworkAppends(detailsUrl, language, movie ? "release_dates" : "content_ratings");
-    return tmdbApiGet(detailsUrl, credential);
+    return tmdbApiGetOrThrow(detailsUrl, credential);
   };
   let tmdbId = hit.tmdbId;
   let detailsRaw = await artworkDetails(tmdbId);
@@ -490,7 +505,7 @@ export async function resolveTitleForArtwork(
     detailsRaw = await artworkDetails(tmdbId);
     if (!detailsRaw) return null;
   }
-  return mapArtworkResolved(imdbId, hit.stremioType, tmdbId, detailsRaw as MovieDetailsJson);
+  return mapArtworkResolved(imdbId, hit.stremioType, tmdbId, detailsRaw as MovieDetailsJson, language);
 }
 
 function setArtworkAppends(url: URL, language: string, appends: string): void {
@@ -504,13 +519,14 @@ function mapArtworkResolved(
   stremioType: "movie" | "series",
   tmdbId: number,
   d: MovieDetailsJson,
+  language: string,
 ): ResolvedTitle {
   const resolved = mapResolved(
     imdbId,
     stremioType,
     tmdbId,
     d,
-    pickLogoPath(d.images?.logos),
+    pickLogoPath(d.images?.logos, language),
     d.external_ids?.tvdb_id ?? null,
     null,
     null,
@@ -519,6 +535,6 @@ function mapArtworkResolved(
     ...resolved,
     posterImages: d.images?.posters ?? [],
     backdropImages: d.images?.backdrops ?? [],
-    logoPaths: rankLogoPaths(d.images?.logos),
+    logoPaths: rankLogoPaths(d.images?.logos, language),
   };
 }

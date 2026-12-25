@@ -29,6 +29,25 @@ type ReadOutcome<T> =
 
 const MISSING_STATUSES = new Set([404, 410]);
 const UPSTREAM_CACHE_SCOPE = "g";
+const FAILURE_MAX_KEYS = 5_000;
+const failedUntil = new Map<string, number>();
+
+function failedRecently(key: string): boolean {
+  const until = failedUntil.get(key);
+  if (until == null) return false;
+  if (Date.now() < until) return true;
+  failedUntil.delete(key);
+  return false;
+}
+
+function rememberFailure(key: string, ttlMs: number): void {
+  failedUntil.delete(key);
+  failedUntil.set(key, Date.now() + ttlMs);
+  if (failedUntil.size > FAILURE_MAX_KEYS) {
+    const oldest = failedUntil.keys().next().value;
+    if (oldest !== undefined) failedUntil.delete(oldest);
+  }
+}
 
 function guardReportsStatus(status: number, authFailureCooldown: boolean | undefined): boolean {
   if (status === 429) return true;
@@ -46,9 +65,8 @@ function isEnvelope<T>(raw: unknown): raw is Envelope<T> {
 }
 
 function fallbackFrom<T>(cached: Envelope<T> | null, retryAt: number | null = null): UpstreamJsonResult<T> {
-  if (!cached) return { value: null, outcome: "unavailable", ...(retryAt != null ? { retryAt } : {}) };
-  if ("value" in cached) return { value: cached.value, outcome: "stale" };
-  return { value: null, outcome: "missing" };
+  if (cached && "value" in cached) return { value: cached.value, outcome: "stale" };
+  return { value: null, outcome: "unavailable", ...(retryAt != null ? { retryAt } : {}) };
 }
 
 export async function cachedUpstreamJson<T>(params: {
@@ -62,6 +80,8 @@ export async function cachedUpstreamJson<T>(params: {
   credentialFingerprint?: string;
   serverKeyProfile?: string | null;
   authFailureCooldown?: boolean;
+  failureTtlMs?: number;
+  outage?: { key: string; ttlMs: number };
   guard?: UpstreamGuard;
 }): Promise<UpstreamJsonResult<T>> {
   const guard = params.guard ?? upstreamGuard;
@@ -102,6 +122,17 @@ export async function cachedUpstreamJson<T>(params: {
     }
   };
 
+  const failureKeyFor = (key: string) => [params.provider, scope.credentialFingerprint, key].join("\0");
+  if (params.failureTtlMs != null && failedRecently(failureKeyFor(params.cacheKey))) return fallbackFrom(cached);
+  if (params.outage && failedRecently(failureKeyFor(params.outage.key))) return fallbackFrom(cached);
+  const noteRequestFailure = () => {
+    if (params.failureTtlMs != null) rememberFailure(failureKeyFor(params.cacheKey), params.failureTtlMs);
+  };
+  const noteProviderFailure = () => {
+    if (params.outage) rememberFailure(failureKeyFor(params.outage.key), params.outage.ttlMs);
+    else noteRequestFailure();
+  };
+
   const flightKey = [
     "upstream",
     params.provider,
@@ -127,6 +158,7 @@ export async function cachedUpstreamJson<T>(params: {
         return value == null ? { kind: "invalid" } : { kind: "value", value };
       });
     } catch (error) {
+      noteProviderFailure();
       guard.warnOnce(
         `${params.provider}:error`,
         `${params.provider} request failed for ${params.label}, serving ${cached ? "cached" : "no"} data`,
@@ -147,6 +179,8 @@ export async function cachedUpstreamJson<T>(params: {
       await store({ at: Date.now(), missing: true });
       return { value: null, outcome: "missing" };
     }
+    if (outcome.kind === "failed" && outcome.status >= 500) noteProviderFailure();
+    else noteRequestFailure();
     if (outcome.kind === "invalid") {
       guard.warnOnce(`${params.provider}:invalid`, `${params.provider} returned an unexpected payload for ${params.label}`);
     } else if (!guardReportsStatus(outcome.status, params.authFailureCooldown)) {

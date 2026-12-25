@@ -1,7 +1,7 @@
 import { episodeThumbnailUrl } from "@/lib/episode-thumbnail";
 import { polisEnvPositiveInt } from "@/lib/polis-env-int";
 import type { TmdbCredential } from "@/lib/tmdb-auth";
-import { tmdbApiGet } from "@/lib/tmdb-api-get";
+import { tmdbApiGetOrThrow } from "@/lib/tmdb-api-get";
 
 export type StremioMetaVideo = {
   id: string;
@@ -45,6 +45,7 @@ export async function fetchTmdbSeriesVideos(params: {
   credential: TmdbCredential;
   language: string;
   seasonCount: number;
+  onIncomplete?: () => void;
 }): Promise<StremioMetaVideo[]> {
   const { tmdbTvId, imdbId, credential, language, seasonCount } = params;
   if (!Number.isInteger(seasonCount) || seasonCount < 0) return [];
@@ -59,13 +60,13 @@ export async function fetchTmdbSeriesVideos(params: {
       url.searchParams.set("language", language);
       const appends = Array.from({ length: last - first + 1 }, (_, i) => `season/${first + i}`);
       url.searchParams.set("append_to_response", appends.join(","));
-      const chunk = await tmdbApiGet(url, credential, { timeoutMs: SEASON_CHUNK_TIMEOUT_MS });
-      if (!chunk) throw new Error(`TMDB returned no data for seasons ${first}-${last}`);
-      return chunk as Record<string, unknown>;
+      const chunk = await tmdbApiGetOrThrow(url, credential, { timeoutMs: SEASON_CHUNK_TIMEOUT_MS });
+      return chunk as Record<string, unknown> | null;
     }),
   );
   const failed = settled.filter((result) => result.status === "rejected").length;
   if (failed > 0) {
+    params.onIncomplete?.();
     console.warn(`[polis] ${failed} of ${settled.length} season requests failed for tmdb tv ${tmdbTvId}`);
   }
   const chunks = settled.map((result) => (result.status === "fulfilled" ? result.value : null));

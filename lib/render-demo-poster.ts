@@ -14,7 +14,7 @@ import { renderPosterJpeg } from "@/lib/render-poster-default";
 import { MAX_LOGO_ALTERNATES, renderSoftPoster } from "@/lib/render-poster-soft";
 import { softFontAvailable } from "@/lib/poster-soft-font";
 import type { TmdbCredential } from "@/lib/tmdb-auth";
-import { resolveTitleForArtwork } from "@/lib/tmdb-resolve";
+import { resolveTitleForArtwork, type ResolvedTitle } from "@/lib/tmdb-resolve";
 
 function tmdbCredentialFromEnv(): TmdbCredential | null {
   const key = process.env.TMDB_API_KEY?.trim();
@@ -28,11 +28,20 @@ function demoLanguage(): string {
   return process.env.TMDB_LANGUAGE?.trim() || "en-US";
 }
 
+async function resolveDemoTitle(demo: DemoTitle, credential: TmdbCredential): Promise<ResolvedTitle | null> {
+  try {
+    return await resolveTitleForArtwork(demo.imdbId, credential, demoLanguage());
+  } catch (error) {
+    console.warn(`[polis] demo title lookup failed for ${demo.id}`, error);
+    return null;
+  }
+}
+
 async function demoLogoPaths(demo: DemoTitle, overlay: PosterOverlayQuery): Promise<string[]> {
   if (!overlay.logoOnPoster || !demo.artTextless) return [];
   const credential = tmdbCredentialFromEnv();
   if (!credential) return [];
-  const resolved = await resolveTitleForArtwork(demo.imdbId, credential, demoLanguage());
+  const resolved = await resolveDemoTitle(demo, credential);
   return resolved?.logoPaths ?? [];
 }
 
@@ -43,7 +52,7 @@ async function demoLandscapeArt(
   const credential = tmdbCredentialFromEnv();
   if (!credential) return null;
   const language = demoLanguage();
-  const resolved = await resolveTitleForArtwork(demo.imdbId, credential, language);
+  const resolved = await resolveDemoTitle(demo, credential);
   if (!resolved) return null;
   const base = await getPosterBaseBufferCached({
     imdbId: demo.imdbId,
@@ -54,6 +63,9 @@ async function demoLandscapeArt(
     fanartApiKey: null,
     tvdbCredentials: null,
     configId: null,
+  }).catch((error: unknown) => {
+    console.warn(`[polis] demo artwork failed for ${demo.id}`, error);
+    return null;
   });
   if (!base) return null;
   return { ...base, logoPaths: resolved.logoPaths ?? [] };

@@ -14,6 +14,7 @@ import {
 import { resolvePolisIntegratorAuth } from "@/lib/stremio-integrator-auth";
 import { resolveTmdbAuth } from "@/lib/tmdb-auth";
 import { stremioCorsHeaders } from "@/lib/stremio-cors";
+import { upstreamFailureResponse } from "@/lib/upstream-failure-response";
 import { resolveTitleForArtwork } from "@/lib/tmdb-resolve";
 
 function renderLimitedResponse(request: NextRequest): NextResponse | null {
@@ -29,12 +30,20 @@ function renderLimitedResponse(request: NextRequest): NextResponse | null {
   });
 }
 
+async function orUpstreamFailure(imdbId: string, respond: () => Promise<NextResponse>): Promise<NextResponse> {
+  try {
+    return await respond();
+  } catch (error) {
+    return upstreamFailureResponse(imdbId, error);
+  }
+}
+
 export async function handleBackdropRequest(
   request: NextRequest,
   imdbId: string,
   configId: string | null,
 ): Promise<NextResponse> {
-  return handleBackdropRequestInner(request, imdbId, configId);
+  return orUpstreamFailure(imdbId, () => handleBackdropRequestInner(request, imdbId, configId));
 }
 
 async function handleBackdropRequestInner(
@@ -98,7 +107,7 @@ export async function handleLogoRequest(
   imdbId: string,
   configId: string | null,
 ): Promise<NextResponse> {
-  return handleLogoRequestInner(request, imdbId, configId);
+  return orUpstreamFailure(imdbId, () => handleLogoRequestInner(request, imdbId, configId));
 }
 
 async function handleLogoRequestInner(

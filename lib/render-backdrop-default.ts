@@ -1,7 +1,6 @@
-import { readArtworkResponseBytes } from "@/lib/artwork-url-allow";
+import { downloadArtworkOrThrow } from "@/lib/artwork-download";
 import { type CpuStage, runWithoutRenderLimit } from "@/lib/polis-render-limit";
 import { ensurePolisSharpConfigured } from "@/lib/polis-sharp-config";
-import { fetchUpstream, IMAGE_FETCH_TIMEOUT_MS } from "@/lib/upstream-fetch";
 import { upstreamNextRevalidateSeconds } from "@/lib/upstream-json-cache";
 import sharp from "sharp";
 
@@ -14,15 +13,9 @@ export async function renderBackdropJpeg(
   ensurePolisSharpConfigured();
   if (!backdropPath) return null;
   const url = `https://image.tmdb.org/t/p/original${backdropPath}`;
-  const res = await fetchUpstream(url, {
+  const buf = await downloadArtworkOrThrow(url, {
     revalidateSeconds: upstreamNextRevalidateSeconds(TMDB_BACKDROP_TTL_MS),
-    timeoutMs: IMAGE_FETCH_TIMEOUT_MS,
   });
-  if (!res.ok) {
-    await res.body?.cancel();
-    return null;
-  }
-  const buf = await readArtworkResponseBytes(res);
   if (!buf) return null;
   return cpuStage(() =>
     sharp(buf)

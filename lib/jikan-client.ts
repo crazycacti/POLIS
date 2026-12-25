@@ -1,4 +1,5 @@
 import {
+  ANIME_ARTWORK_FAILURE_TTL_MS,
   ANIME_ARTWORK_MISSING_TTL_MS,
   ANIME_ARTWORK_TTL_MS,
   animeSearchCacheKey,
@@ -18,6 +19,7 @@ type JikanAnimeRow = {
   mal_id?: number;
   title?: string;
   year?: number | null;
+  aired?: { from?: string | null } | null;
   images?: JikanAnimeImages | null;
 };
 
@@ -32,6 +34,7 @@ type JikanAnimeResponse = {
 type JikanMatch = { year: number | null; url: string; malId: number | undefined };
 
 const JIKAN_TIMEOUT_MS = 10_000;
+const JIKAN_OUTAGE = { key: "outage", ttlMs: 15 * 60 * 1000 };
 
 function jikanPosterFromImages(images: JikanAnimeImages | null | undefined): string | null {
   if (!images) return null;
@@ -42,6 +45,12 @@ function jikanPosterFromImages(images: JikanAnimeImages | null | undefined): str
     images.webp?.image_url ??
     null
   );
+}
+
+function jikanYear(row: JikanAnimeRow): number | null {
+  if (typeof row.year === "number") return row.year;
+  const aired = Number(row.aired?.from?.slice(0, 4) || NaN);
+  return Number.isFinite(aired) ? aired : null;
 }
 
 function jikanGet(url: URL | string): Promise<Response> {
@@ -58,6 +67,8 @@ export async function fetchJikanPosterByMalId(malId: number): Promise<ArtworkUrl
     cacheKey: ["anime", malId].join("\0"),
     ttlMs: ANIME_ARTWORK_TTL_MS,
     negativeTtlMs: ANIME_ARTWORK_MISSING_TTL_MS,
+    failureTtlMs: ANIME_ARTWORK_FAILURE_TTL_MS,
+    outage: JIKAN_OUTAGE,
     label: `anime ${malId}`,
     request: () => jikanGet(`https://api.jikan.moe/v4/anime/${malId}`),
     parse: (payload) => {
@@ -76,7 +87,7 @@ function parseJikanRows(payload: unknown): JikanMatch[] | null {
   return data.flatMap((row): JikanMatch[] => {
     const url = jikanPosterFromImages(row?.images);
     if (typeof url !== "string" || !url) return [];
-    return [{ year: typeof row.year === "number" ? row.year : null, url, malId: row.mal_id }];
+    return [{ year: jikanYear(row), url, malId: row.mal_id }];
   });
 }
 
@@ -87,9 +98,11 @@ export async function fetchJikanPosterUrl(ctx: AnimeSearchContext): Promise<Artw
 
   const result = await cachedUpstreamJson<JikanMatch[]>({
     provider: "jikan",
-    cacheKey: animeSearchCacheKey("search", ctx.title),
+    cacheKey: animeSearchCacheKey("search-aired", ctx.title),
     ttlMs: ANIME_ARTWORK_TTL_MS,
     negativeTtlMs: ANIME_ARTWORK_MISSING_TTL_MS,
+    failureTtlMs: ANIME_ARTWORK_FAILURE_TTL_MS,
+    outage: JIKAN_OUTAGE,
     label: "anime search",
     request: () => jikanGet(url),
     parse: parseJikanRows,
