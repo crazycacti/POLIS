@@ -1,69 +1,75 @@
 import Link from "next/link";
 
-import { PolisLogo } from "@/components/polis-logo";
 import { DEMO_TITLES } from "@/lib/demo-catalog";
-import { staticDemoPosterSrc } from "@/lib/demo-poster-static";
+import { COMPARISON_POSTERS, staticDemoPosterSrc } from "@/lib/demo-poster-static";
 
-const POLIS_EXPANSION = "Poster Overlay Layer Integration Service";
+const POSTER_CLASS =
+  "h-auto rounded-xl bg-zinc-900 outline-1 -outline-offset-1 outline-white/10";
 
 export function LandingHero() {
   return (
-    <div className="relative mx-auto flex min-h-[calc(100dvh-3.25rem)] max-w-3xl flex-col items-center justify-center px-6 py-16">
-      <div className="polis-orb polis-orb-a" aria-hidden />
-      <div className="polis-orb polis-orb-b" aria-hidden />
+    <div className="polis-landing mx-auto max-w-[88rem] pb-16 pt-4 text-center sm:pt-6">
+      <div
+        aria-label="Sample posters"
+        className="flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 [scrollbar-width:none] sm:scroll-px-6 sm:px-6 md:gap-4"
+        role="group"
+        tabIndex={0}
+      >
+        {DEMO_TITLES.map((demo, index) => (
+          <img
+            key={demo.id}
+            alt={demo.title}
+            className={`${POSTER_CLASS} w-[62vw] max-w-72 shrink-0 snap-start md:w-0 md:max-w-none md:flex-1`}
+            fetchPriority={index === 0 ? "high" : undefined}
+            height={750}
+            src={staticDemoPosterSrc(demo.id)}
+            width={500}
+          />
+        ))}
+      </div>
 
-      <header className="polis-hero-heading text-center">
-        <h1 className="sr-only">POLIS</h1>
-        <PolisLogo
-          aria-hidden
-          className="polis-hero-title mx-auto h-auto w-[min(320px,80vw)]"
-          colorClassName="text-white"
-        />
-        <p className="polis-hero-expansion mt-4 text-xs font-medium uppercase leading-snug tracking-[0.2em] text-zinc-400 sm:tracking-[0.24em]">
-          {POLIS_EXPANSION}
-        </p>
-      </header>
-
-      <p className="mt-6 max-w-lg text-center text-base leading-relaxed text-zinc-400 sm:text-lg">
-        Poster overlays with ratings, trend labels, and quality badges for your library. Built for{" "}
-        <a
-          className="text-cyan-400/90 underline decoration-cyan-800/60 underline-offset-2 hover:text-cyan-300"
-          href="https://auroramediacenter.com"
-          rel="noopener noreferrer"
-          target="_blank"
+      <div className="px-4 sm:px-6">
+        <h1 className="mx-auto mt-8 max-w-[23em] text-balance text-[1.625rem] font-semibold leading-tight tracking-tight text-zinc-100 sm:mt-10 md:text-4xl">
+          POLIS adds ratings, labels and quality badges to the posters in your media app.
+        </h1>
+        <Link
+          className="mt-6 inline-flex min-h-11 items-center rounded-full bg-white px-6 py-2 text-base font-semibold text-black transition-colors hover:bg-zinc-200 polis-focus sm:mt-8"
+          href="/configure"
         >
-          Aurora Media Center
-        </a>
-        . Also works via addon URL or AIOMetadata in other players.
-      </p>
+          Set up your posters
+        </Link>
 
-      <Link className="polis-btn-glow mt-10 px-10 py-4 text-base" href="/configure">
-        Configure
-      </Link>
-
-      <div className="mt-14 w-full">
-        <p className="mb-4 text-center text-xs font-medium uppercase tracking-[0.2em] text-zinc-400">
-          Sample overlays
-        </p>
-        <div className="flex justify-center gap-3 overflow-x-auto pb-2">
-          {DEMO_TITLES.map((demo) => (
-            <div
-              key={demo.id}
-              className="polis-poster-frame w-[min(120px,22vw)] shrink-0 overflow-hidden rounded-lg"
-            >
+        <div className="mx-auto mt-16 flex max-w-xl justify-center gap-3 sm:gap-4 lg:mt-20">
+          {COMPARISON_POSTERS.map((poster) => (
+            <figure key={poster.id} className="min-w-0 flex-1">
               <img
-                alt={demo.title}
-                className="h-auto w-full object-cover"
-                decoding="async"
-                fetchPriority="high"
-                height={180}
-                loading="eager"
-                src={staticDemoPosterSrc(demo.id)}
-                width={120}
+                alt={poster.alt}
+                className={`${POSTER_CLASS} w-full`}
+                height={750}
+                loading="lazy"
+                src={staticDemoPosterSrc(poster.id)}
+                width={500}
               />
-            </div>
+              <figcaption className="mt-3 text-sm text-zinc-400">{poster.caption}</figcaption>
+            </figure>
           ))}
         </div>
+
+        <p className="mt-12 text-sm leading-relaxed text-zinc-400">
+          <span className="block">
+            Built for{" "}
+            <a
+              className="text-zinc-200 underline decoration-zinc-600 underline-offset-2 hover:text-white"
+              href="https://auroramediacenter.com"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              Aurora Media Center
+            </a>
+            .
+          </span>
+          <span className="block">Also works with Stremio and AIOMetadata.</span>
+        </p>
       </div>
     </div>
   );

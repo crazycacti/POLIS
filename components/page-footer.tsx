@@ -3,7 +3,7 @@ const linkClass = "text-zinc-300 underline decoration-zinc-600 underline-offset-
 export function PageFooter() {
   return (
     <footer className="border-t border-white/5 px-4 py-8 text-xs text-zinc-400 sm:px-6">
-      <div className="mx-auto flex max-w-5xl flex-col gap-1">
+      <div className="polis-page-row mx-auto flex flex-col gap-1">
         <a
           aria-label="The Movie Database"
           className="mb-2 inline-flex w-fit"

@@ -26,16 +26,16 @@
 
 @utility polis-logo-mark {
   display: inline-block;
-  aspect-ratio: 2 / 1;
+  aspect-ratio: 502 / 78;
   background-color: currentColor;
   -webkit-mask-image: url(/logo.png);
   mask-image: url(/logo.png);
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  mask-position: center;
-  -webkit-mask-size: contain;
-  mask-size: contain;
+  -webkit-mask-position: 49.3% 50.8%;
+  mask-position: 49.3% 50.8%;
+  -webkit-mask-size: 127.5% auto;
+  mask-size: 127.5% auto;
 }
 
 @utility polis-btn {
@@ -72,40 +72,6 @@
 
 @utility polis-link-btn {
   @apply inline-flex min-h-9 items-center rounded-full px-3 text-sm text-cyan-300 transition-colors hover:bg-white/5 hover:text-cyan-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400;
-}
-
-@utility polis-btn-glow {
-  @apply relative inline-flex items-center justify-center overflow-hidden rounded-full px-6 py-3 text-sm font-semibold text-white transition-shadow duration-300 polis-focus;
-  background: rgba(0, 153, 204, 0.22);
-  border: 1px solid rgba(0, 212, 255, 0.45);
-  &::before {
-    content: '';
-    position: absolute;
-    inset: -2px;
-    border-radius: inherit;
-    padding: 2px;
-    background: linear-gradient(
-      120deg,
-      transparent 30%,
-      rgba(0, 212, 255, 0.55) 50%,
-      transparent 70%
-    );
-    background-size: 200% 100%;
-    animation: polis-shimmer 3.5s linear infinite;
-    -webkit-mask:
-      linear-gradient(#fff 0 0) content-box,
-      linear-gradient(#fff 0 0);
-    mask:
-      linear-gradient(#fff 0 0) content-box,
-      linear-gradient(#fff 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-    pointer-events: none;
-    opacity: 0.7;
-  }
-  &:hover {
-    box-shadow: 0 0 24px rgba(0, 212, 255, 0.25);
-  }
 }
 
 @utility polis-card {
@@ -291,61 +257,6 @@
   @apply flex items-center justify-between gap-3 text-sm text-zinc-400 sm:col-span-2;
 }
 
-@utility polis-orb {
-  @apply pointer-events-none absolute rounded-full blur-3xl;
-}
-
-@utility polis-orb-a {
-  width: 280px;
-  height: 280px;
-  top: 8%;
-  left: 50%;
-  margin-left: -140px;
-  background: rgba(0, 212, 255, 0.12);
-  animation: polis-float 8s ease-in-out infinite;
-}
-
-@utility polis-orb-b {
-  width: 220px;
-  height: 220px;
-  bottom: 12%;
-  right: 10%;
-  background: rgba(124, 58, 237, 0.1);
-  animation: polis-float 10s ease-in-out infinite reverse;
-}
-
-@utility polis-hero-mark {
-  @apply relative;
-  filter: drop-shadow(0 0 28px rgba(0, 212, 255, 0.2));
-}
-
-@utility polis-hero-heading {
-  @apply relative;
-  &::after {
-    content: '';
-    display: block;
-    width: 3rem;
-    height: 1px;
-    margin: 0.75rem auto 0;
-    background: linear-gradient(
-      90deg,
-      transparent,
-      rgba(0, 212, 255, 0.45),
-      transparent
-    );
-  }
-}
-
-@utility polis-hero-title {
-  text-shadow: 0 0 40px rgba(0, 212, 255, 0.15);
-}
-
-@utility polis-hero-expansion {
-  max-width: 20rem;
-  margin-left: auto;
-  margin-right: auto;
-}
-
 @utility polis-poster-frame {
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
@@ -440,6 +351,22 @@
   overflow-anchor: none;
 }
 
+@utility polis-page-row {
+  max-width: 64rem;
+}
+
+@utility polis-landing {
+  body:has(&) {
+    background: #000;
+    & nav > .polis-page-row {
+      max-width: 88rem;
+    }
+    & footer > .polis-page-row {
+      max-width: 85rem;
+    }
+  }
+}
+
 @utility polis-configure-page {
   html:has(&) {
     scroll-behavior: auto;
@@ -480,33 +407,9 @@
   }
 }
 
-@keyframes polis-shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
-}
-
-@keyframes polis-float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-12px);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
-  }
-  .polis-btn-glow::before,
-  .polis-orb-a,
-  .polis-orb-b {
-    animation: none;
   }
   .polis-switch {
     --switch-transition: none;
