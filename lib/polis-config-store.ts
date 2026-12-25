@@ -204,6 +204,11 @@ export function updatePolisConfig(
     .query<KeyColumns, [string]>(`SELECT ${KEY_COLUMN_LIST} FROM user_configs WHERE id = ?`)
     .get(configId);
   const keyValues = sealedKeyValues(params.integrator, storedKeys);
+  const keysChanged = KEY_FIELDS.some((field) => {
+    const next = params.integrator?.[field];
+    const stored = storedKeys?.[KEY_COLUMNS[field]]?.trim() || null;
+    return next !== undefined && (next?.trim() || null) !== openSecret(stored);
+  });
   const label =
     params.label !== undefined
       ? normalizeConfigLabel(params.label) ?? existing.label
@@ -252,8 +257,10 @@ export function updatePolisConfig(
         configId,
       );
   }
-  void purgePolisConfigDiskCache(configId).catch(() => {});
-  purgePosterMemoryCacheForConfig(configId);
+  if (keysChanged) {
+    void purgePolisConfigDiskCache(configId).catch(() => {});
+    purgePosterMemoryCacheForConfig(configId);
+  }
   return getPolisConfig(configId);
 }
 

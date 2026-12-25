@@ -18,6 +18,7 @@ import {
   rotatePolisConfigId,
   updatePolisConfig,
 } from "@/lib/polis-config-store";
+import { readPolisDiskBytes, writePolisDiskBytes } from "@/lib/polis-disk-cache";
 import { getPosterBaseBufferCached } from "@/lib/poster-artwork-cache";
 import { handlePosterDefaultRequest } from "@/lib/poster-route-handler";
 import { parsePosterOverlayQuery } from "@/lib/poster-query";
@@ -119,6 +120,21 @@ describe("Fanart and TheTVDB keys in a profile", () => {
 
     expect((await save(id, { fanartApiKey: null })).status).toBe(200);
     expect(getPolisConfig(id)).toMatchObject({ fanartIntegratorKey: null, tvdbIntegratorKey: TVDB });
+  });
+
+  test("a save clears cached art only when a key changes", async () => {
+    const { id } = createProfile();
+    const cachedArt = () => readPolisDiskBytes("poster-base", `c/${id}`, "art", ".jpg");
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+    await writePolisDiskBytes("poster-base", `c/${id}`, "art", ".jpg", Buffer.from("art"));
+
+    updatePolisConfig(id, { overlay, label: "Renamed", integrator: { fanartApiKey: FANART } });
+    await settle();
+    expect(await cachedArt()).not.toBeNull();
+
+    updatePolisConfig(id, { overlay, integrator: { fanartApiKey: "fanart-other-key-9999" } });
+    await settle();
+    expect(await cachedArt()).toBeNull();
   });
 
   test("are never returned, only whether they are saved", async () => {

@@ -77,6 +77,10 @@ export function posterArtworkCacheKey(params: {
       integrator,
       params.language,
       params.imdbId,
+      params.artwork,
+      params.artworkMovie,
+      params.artworkFallback,
+      params.logoOnPoster ? "1" : "0",
     ].join("\0");
   }
   return [

@@ -182,8 +182,7 @@ export async function writePolisDiskJson(
 
 type CacheFile = { path: string; mtimeMs: number; size: number; ino: number };
 
-async function listCacheFiles(dir: string): Promise<CacheFile[]> {
-  const out: CacheFile[] = [];
+async function listCacheFiles(dir: string, out: CacheFile[] = []): Promise<CacheFile[]> {
   let entries: Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
@@ -194,7 +193,7 @@ async function listCacheFiles(dir: string): Promise<CacheFile[]> {
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      out.push(...(await listCacheFiles(full)));
+      await listCacheFiles(full, out);
       continue;
     }
     if (!entry.isFile()) continue;
@@ -284,7 +283,7 @@ export async function purgePolisConfigDiskCache(configId: string): Promise<void>
   const id = configId.trim();
   if (!id) return;
   const scopeDir = path.join(polisCacheRoot());
-  const namespaces = ["poster", "poster-degraded", "poster-base", "backdrop", "logo", "meta", "catalog", "tmdb"];
+  const namespaces = ["poster", "poster-degraded", "poster-base", "backdrop", "logo", "episode", "meta", "catalog", "tmdb"];
   await Promise.all(
     namespaces.map(async (ns) => {
       const dir = path.join(scopeDir, ns, `c/${id}`);
