@@ -4,7 +4,7 @@ import { polisEnvPositiveInt } from "@/lib/polis-env-int";
 import { guardStatePersistenceEnabled, guardStateStore, type GuardStateStore } from "@/lib/upstream-guard-store";
 import { upstreamCallIsBackground } from "@/lib/upstream-priority";
 
-export type UpstreamProvider = "tmdb" | "mdblist" | "fanart" | "tvdb" | "anilist" | "jikan" | "kitsu";
+export type UpstreamProvider = "tmdb" | "mdblist" | "fanart" | "tvdb" | "anilist" | "kitsu";
 
 export type UpstreamKeySource = "server" | "profile" | "request";
 
@@ -99,15 +99,6 @@ export const UPSTREAM_PROVIDER_POLICIES: Record<UpstreamProvider, UpstreamProvid
   },
   anilist: {
     windows: [{ limit: 25, windowMs: MINUTE_MS }],
-    maxConcurrent: 2,
-    defaultCooldownMs: MINUTE_MS,
-    dailyLimit: () => null,
-  },
-  jikan: {
-    windows: [
-      { limit: 2, windowMs: SECOND_MS },
-      { limit: 50, windowMs: MINUTE_MS },
-    ],
     maxConcurrent: 2,
     defaultCooldownMs: MINUTE_MS,
     dailyLimit: () => null,

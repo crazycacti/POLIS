@@ -5,7 +5,6 @@ import path from "node:path";
 
 import { fetchAnilistPosterUrl } from "@/lib/anilist-client";
 import { fetchFanartLogos, fetchFanartPoster } from "@/lib/fanart-client";
-import { fetchJikanPosterUrl } from "@/lib/jikan-client";
 import { fetchKitsuPosterUrl } from "@/lib/kitsu-client";
 
 let root = "";
@@ -118,17 +117,5 @@ describe("anime providers", () => {
     await settle();
     expect((await fetchKitsuPosterUrl({ title: " gamma ", releaseYear: "2010" })).url).toBe("https://media.kitsu.app/2010.jpg");
     expect(requests).toHaveLength(1);
-  });
-
-  test("jikan spaces requests to stay under its per second limit", async () => {
-    respond = () =>
-      Response.json({ data: [{ mal_id: 1, year: 2020, images: { jpg: { large_image_url: "https://cdn.myanimelist.net/a.jpg" } } }] });
-    const started = Date.now();
-    const urls = await Promise.all(
-      ["Delta", "Epsilon", "Zeta"].map((title) => fetchJikanPosterUrl({ title, releaseYear: "2020" })),
-    );
-    expect(urls).toEqual(Array(3).fill({ url: "https://cdn.myanimelist.net/a.jpg", degraded: false }));
-    expect(requests).toHaveLength(3);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
   });
 });

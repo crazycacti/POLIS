@@ -257,3 +257,19 @@ describe("episode settings in the poster query", () => {
     expect(parsed.episodeParts).toBe("");
   });
 });
+
+describe("retired artwork sources", () => {
+  const savedAgain = (query: string) =>
+    parsePosterOverlayQuery(
+      new URLSearchParams(serializePosterQuery(parsePosterOverlayQuery(new URLSearchParams(query)))),
+    );
+
+  test("a saved MyAnimeList choice becomes AniList and stays AniList when saved again", () => {
+    expect(parsePosterOverlayQuery(new URLSearchParams("artwork=mal")).artwork).toBe("anilist");
+    expect(savedAgain("artwork=mal").artwork).toBe("anilist");
+  });
+
+  test("a saved MyAnimeList choice for movies beside TheTVDB becomes AniList", () => {
+    expect(savedAgain("artwork=tvdb&artwork_movie=MAL")).toMatchObject({ artwork: "tvdb", artworkMovie: "anilist" });
+  });
+});

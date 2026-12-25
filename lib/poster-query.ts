@@ -25,8 +25,7 @@ export type PosterArtworkSource =
   | "tvdb"
   | "metahub"
   | "anilist"
-  | "kitsu"
-  | "mal";
+  | "kitsu";
 
 export type PosterArtworkFallback = "metahub" | "tmdb" | "fanart" | "tvdb";
 
@@ -226,6 +225,8 @@ export function resetOverlayStyleToDefaults(overlay: PosterOverlayQuery): Poster
   return { ...POSTER_OVERLAY_DEFAULTS, ...preserved };
 }
 
+const RETIRED_MYANIMELIST_SOURCE = "mal";
+
 const ARTWORK_SOURCES: PosterArtworkSource[] = [
   "auto",
   "tmdb",
@@ -234,12 +235,12 @@ const ARTWORK_SOURCES: PosterArtworkSource[] = [
   "metahub",
   "anilist",
   "kitsu",
-  "mal",
 ];
 
 function parseArtworkSource(raw: string | null): PosterArtworkSource {
   const s = (raw ?? "").trim().toLowerCase();
   if (s === "auto") return "tmdb";
+  if (s === RETIRED_MYANIMELIST_SOURCE) return "anilist";
   if (ARTWORK_SOURCES.includes(s as PosterArtworkSource)) {
     return s as PosterArtworkSource;
   }
@@ -253,12 +254,12 @@ const ARTWORK_MOVIE_SOURCES: PosterArtworkMovieSource[] = [
   "metahub",
   "anilist",
   "kitsu",
-  "mal",
 ];
 
 function parseArtworkMovie(raw: string | null): PosterArtworkMovieSource {
   const s = (raw ?? "").trim().toLowerCase();
   if (s === "auto") return "tmdb";
+  if (s === RETIRED_MYANIMELIST_SOURCE) return "anilist";
   if (ARTWORK_MOVIE_SOURCES.includes(s as PosterArtworkMovieSource)) {
     return s as PosterArtworkMovieSource;
   }

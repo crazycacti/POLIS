@@ -81,7 +81,6 @@ export async function cachedUpstreamJson<T>(params: {
   serverKeyProfile?: string | null;
   authFailureCooldown?: boolean;
   failureTtlMs?: number;
-  outage?: { key: string; ttlMs: number };
   guard?: UpstreamGuard;
 }): Promise<UpstreamJsonResult<T>> {
   const guard = params.guard ?? upstreamGuard;
@@ -124,13 +123,8 @@ export async function cachedUpstreamJson<T>(params: {
 
   const failureKeyFor = (key: string) => [params.provider, scope.credentialFingerprint, key].join("\0");
   if (params.failureTtlMs != null && failedRecently(failureKeyFor(params.cacheKey))) return fallbackFrom(cached);
-  if (params.outage && failedRecently(failureKeyFor(params.outage.key))) return fallbackFrom(cached);
   const noteRequestFailure = () => {
     if (params.failureTtlMs != null) rememberFailure(failureKeyFor(params.cacheKey), params.failureTtlMs);
-  };
-  const noteProviderFailure = () => {
-    if (params.outage) rememberFailure(failureKeyFor(params.outage.key), params.outage.ttlMs);
-    else noteRequestFailure();
   };
 
   const flightKey = [
@@ -158,7 +152,7 @@ export async function cachedUpstreamJson<T>(params: {
         return value == null ? { kind: "invalid" } : { kind: "value", value };
       });
     } catch (error) {
-      noteProviderFailure();
+      noteRequestFailure();
       guard.warnOnce(
         `${params.provider}:error`,
         `${params.provider} request failed for ${params.label}, serving ${cached ? "cached" : "no"} data`,
@@ -179,8 +173,7 @@ export async function cachedUpstreamJson<T>(params: {
       await store({ at: Date.now(), missing: true });
       return { value: null, outcome: "missing" };
     }
-    if (outcome.kind === "failed" && outcome.status >= 500) noteProviderFailure();
-    else noteRequestFailure();
+    noteRequestFailure();
     if (outcome.kind === "invalid") {
       guard.warnOnce(`${params.provider}:invalid`, `${params.provider} returned an unexpected payload for ${params.label}`);
     } else if (!guardReportsStatus(outcome.status, params.authFailureCooldown)) {

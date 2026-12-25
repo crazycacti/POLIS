@@ -26,7 +26,7 @@ Poster overlays for Stremio, Aurora Media Center and AIOMetadata: ratings, trend
 - **Your own badges:** each profile can add up to four badges with short text, an icon, colors and a corner, shown on all titles, only movies or series, or above a rating.
 - **Text size:** Small, Medium, Large or TV sets every label size at once, and each size can still be tuned on its own.
 - **Places title logos:** from TMDB, Fanart.tv or TheTVDB, on a 3 by 3 grid, with a shadow and a scrim when the art behind is too bright.
-- **Picks artwork:** TMDB, Fanart.tv, TheTVDB, MetaHub, AniList, Kitsu or MyAnimeList, with a fallback source.
+- **Picks artwork:** TMDB, Fanart.tv, TheTVDB, MetaHub, AniList or Kitsu, with a fallback source.
 - **Does landscape too:** backdrops with logo, score and trend tag for clients that show wide art.
 - **Episode thumbnails:** optional score, New, episode number, and premiere and finale tags on episode stills, as corner tags, a title band, or in the poster style. Off by default; when on, POLIS serves the stills.
 - **Serves catalogs:** TMDB trending, popular, top rated, in theaters, upcoming, on the air and airing today, your MDBList watchlist, and any MDBList list, including the most-liked public lists. Rename them, reorder them, and keep any of them off Home so they only show in Discover.

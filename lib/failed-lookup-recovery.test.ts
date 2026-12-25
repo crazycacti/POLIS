@@ -12,7 +12,6 @@ import { handleBackdropRequest, handleLogoRequest } from "@/lib/artwork-route-ha
 import { handlePosterDefaultRequest } from "@/lib/poster-route-handler";
 import { handleStremioMetaRequest } from "@/lib/stremio-handlers";
 import { cachedUpstreamJson } from "@/lib/upstream-json-cache";
-import { fetchJikanPosterUrl } from "@/lib/jikan-client";
 import type { ResolvedTitle } from "@/lib/tmdb-resolve";
 
 const SETTLE_MS = 40;
@@ -324,15 +323,5 @@ describe("failure memory", () => {
     status = 503;
     setSystemTime(new Date(Date.now() + 5000));
     expect((await lookup()).outcome).toBe("unavailable");
-  });
-
-  test("one title MyAnimeList rejects does not pause the others", async () => {
-    respond = (url) =>
-      url.searchParams.get("q")?.startsWith("Rejected")
-        ? new Response("bad", { status: 400 })
-        : Response.json({ data: [{ mal_id: 1, year: 2020, images: { jpg: { large_image_url: "https://cdn.myanimelist.net/a.jpg" } } }] });
-    await fetchJikanPosterUrl({ title: `Rejected ${serial}`, releaseYear: "2020" });
-    const other = await fetchJikanPosterUrl({ title: `Accepted ${serial}`, releaseYear: "2020" });
-    expect(other).toMatchObject({ url: "https://cdn.myanimelist.net/a.jpg" });
   });
 });

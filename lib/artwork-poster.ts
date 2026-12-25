@@ -2,7 +2,6 @@ import { fetchAnilistPosterUrl } from "@/lib/anilist-client";
 import type { ArtworkCandidate, ArtworkLookup, ArtworkUrlLookup } from "@/lib/artwork-candidate";
 import type { AnimeSearchContext } from "@/lib/anime-artwork-match";
 import { fetchFanartPoster } from "@/lib/fanart-client";
-import { fetchJikanPosterUrl } from "@/lib/jikan-client";
 import { fetchKitsuPosterUrl } from "@/lib/kitsu-client";
 import { metahubPosterUrl, metahubPosterUrls } from "@/lib/metahub-poster";
 import type {
@@ -141,7 +140,7 @@ async function resolveFanartPoster(ctx: ArtworkResolveContext): Promise<ArtworkC
   }));
 }
 
-const ANIME_SOURCES: ReadonlySet<string> = new Set(["anilist", "kitsu", "mal"]);
+const ANIME_SOURCES: ReadonlySet<string> = new Set(["anilist", "kitsu"]);
 
 function animeContext(resolved: ResolvedTitle): AnimeSearchContext {
   return { title: resolved.title, releaseYear: resolved.releaseYear };
@@ -178,10 +177,6 @@ async function urlForArtworkSource(
 
   if (source === "kitsu") {
     return noteUrlLookup(ctx, await fetchKitsuPosterUrl(animeContext(ctx.resolved)));
-  }
-
-  if (source === "mal") {
-    return noteUrlLookup(ctx, await fetchJikanPosterUrl(animeContext(ctx.resolved)));
   }
 
   return (await resolveFanartPoster(ctx)) ?? resolveTmdbPoster(ctx);

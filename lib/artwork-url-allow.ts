@@ -6,7 +6,6 @@ const ARTWORK_HOST_DOMAINS = [
   "anilist.co",
   "kitsu.app",
   "kitsu.io",
-  "myanimelist.net",
 ] as const;
 
 export const ARTWORK_MAX_BYTES = 20 * 1024 * 1024;

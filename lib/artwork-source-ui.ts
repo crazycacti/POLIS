@@ -28,7 +28,6 @@ export const POSTER_ARTWORK_UI_OPTIONS: ArtworkSourceUiOption[] = [
   { value: "metahub", label: "MetaHub", key: null },
   { value: "anilist", label: "AniList", key: "tmdb" },
   { value: "kitsu", label: "Kitsu", key: "tmdb" },
-  { value: "mal", label: "MyAnimeList (Jikan)", key: "tmdb" },
 ];
 
 export const POSTER_ARTWORK_MOVIE_UI_OPTIONS: {
@@ -42,7 +41,6 @@ export const POSTER_ARTWORK_MOVIE_UI_OPTIONS: {
   { value: "metahub", label: "MetaHub", key: null },
   { value: "anilist", label: "AniList", key: "tmdb" },
   { value: "kitsu", label: "Kitsu", key: "tmdb" },
-  { value: "mal", label: "MyAnimeList (Jikan)", key: "tmdb" },
 ];
 
 export const POSTER_ARTWORK_FALLBACK_UI_OPTIONS: ArtworkFallbackUiOption[] = [
