@@ -25,5 +25,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "yearly",
       priority: 0.3,
     },
+    {
+      url: new URL("/credits", base).href,
+      lastModified,
+      changeFrequency: "yearly",
+      priority: 0.1,
+    },
   ];
 }
