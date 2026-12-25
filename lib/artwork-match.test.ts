@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,12 +15,14 @@ const realFetch = globalThis.fetch;
 const credential = { kind: "api_key", key: "artwork-match-key" } as const;
 const ANIMATION = { id: 16, name: "Animación" };
 const DRAMA = { id: 18, name: "Drama" };
+const PAST_OTHER_TESTS_PAUSES_MS = 60 * 60 * 1000;
 const ANIME_HOSTS = new Set(["graphql.anilist.co", "kitsu.app", "api.jikan.moe"]);
 let root = "";
 let requests: URL[] = [];
 let respond: (url: URL) => Response;
 
 beforeEach(async () => {
+  setSystemTime(new Date(Date.now() + PAST_OTHER_TESTS_PAUSES_MS));
   root = await mkdtemp(path.join(tmpdir(), "polis-match-"));
   process.env.POLIS_CACHE_DIR = root;
   requests = [];
@@ -32,6 +34,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  setSystemTime();
   await new Promise((resolve) => setTimeout(resolve, 20));
   globalThis.fetch = realFetch;
   process.env = { ...savedEnv };

@@ -203,6 +203,10 @@ export type UpstreamGuardOptions = {
 
 export type UpstreamGuardResult<T> = { ok: true; value: T } | { ok: false; reason: UpstreamBlockReason };
 
+function isWithinWindow(at: number, now: number, windowMs: number): boolean {
+  return at <= now && now - at < windowMs;
+}
+
 export class UpstreamGuard {
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -389,7 +393,7 @@ export class UpstreamGuard {
     const hits = this.windowHits.get(provider) ?? [];
     let wait = 0;
     for (const window of this.policies[provider].windows) {
-      const inWindow = hits.filter((at) => now - at < window.windowMs);
+      const inWindow = hits.filter((at) => isWithinWindow(at, now, window.windowMs));
       if (inWindow.length < window.limit) continue;
       const oldest = inWindow[inWindow.length - window.limit]!;
       wait = Math.max(wait, oldest + window.windowMs - now);
@@ -399,7 +403,7 @@ export class UpstreamGuard {
 
   private recordHit(provider: UpstreamProvider, now: number): void {
     const longest = Math.max(...this.policies[provider].windows.map((w) => w.windowMs));
-    const hits = (this.windowHits.get(provider) ?? []).filter((at) => now - at < longest);
+    const hits = (this.windowHits.get(provider) ?? []).filter((at) => isWithinWindow(at, now, longest));
     hits.push(now);
     this.windowHits.set(provider, hits);
   }

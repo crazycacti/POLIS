@@ -86,6 +86,16 @@ describe("global provider limits", () => {
     expect(await first).toEqual({ ok: true, value: 200 });
     expect(await call(guard, scope)).toBe(200);
   });
+
+  test("requests logged before the clock was set back do not fill the window", async () => {
+    const { guard, clock } = clockedGuard({ policy: { windows: [{ limit: 2, windowMs: SECOND_MS }] } });
+    await call(guard, scope);
+    await call(guard, scope);
+    clock.now -= 10 * MINUTE_MS;
+    const setBackTo = clock.now;
+    expect(await call(guard, scope)).toBe(200);
+    expect(clock.now).toBe(setBackTo);
+  });
 });
 
 describe("mdblist burst window", () => {
