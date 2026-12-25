@@ -356,10 +356,9 @@
 }
 
 @utility polis-landing {
-  body:has(&) {
-    & :is(nav, footer) > .polis-page-row {
-      max-width: 88rem;
-    }
+  background: radial-gradient(ellipse 26rem 18rem at 50% 6rem, rgb(0 212 255 / 0.13), transparent);
+  body:has(&) :is(nav, footer) > .polis-page-row {
+    max-width: 76rem;
   }
 }
 
