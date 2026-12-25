@@ -3,8 +3,10 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
 import { castPhotoFilesInMeta, rememberListedCastPhotos } from "@/lib/listed-cast-photos";
-import { getPolisConfig } from "@/lib/polis-config-store";
+import { overlayUsesMdblist } from "@/lib/overlay-requirements";
+import { getPolisConfig, type StoredPolisConfig } from "@/lib/polis-config-store";
 import { prewarmCatalogPosters } from "@/lib/poster-prewarm";
+import { defaultPosterQueryString, parsePosterOverlayQuery, type PosterOverlayQuery } from "@/lib/poster-query";
 import { polisPublicBaseFromRequest } from "@/lib/public-base";
 import { buildStremioMetaRecord } from "@/lib/stremio-meta-build";
 import { fetchPolisCatalogMetas } from "@/lib/stremio-catalog-fetch";
@@ -19,6 +21,7 @@ import {
 import {
   artworkAuthParamsForPolis,
   resolvePolisIntegratorAuth,
+  serverKeyProfileFor,
 } from "@/lib/stremio-integrator-auth";
 import { buildPolisManifest, type PolisManifestKind } from "@/lib/stremio-manifest";
 import { stremioCorsHeaders } from "@/lib/stremio-cors";
@@ -171,6 +174,10 @@ export async function handleStremioCatalogRequest(
   return handleStremioCatalogRequestInner(request, configId, rawType, rawId, extraPathSegments);
 }
 
+function overlayForCatalog(config: StoredPolisConfig | null): PosterOverlayQuery {
+  return parsePosterOverlayQuery(new URLSearchParams(config?.posterQuery ?? defaultPosterQueryString()));
+}
+
 async function handleStremioCatalogRequestInner(
   request: NextRequest,
   configId: string | null,
@@ -227,6 +234,12 @@ async function handleStremioCatalogRequestInner(
           posterQueryString: config ? posterQueryWithBadgeVersion(config.posterQuery, config.customBadges) : undefined,
           catalogDefinitions: config?.catalogs,
           configId: config?.id,
+          ratingsKey: integrator.mdblistApiKey && overlayUsesMdblist(overlayForCatalog(config))
+            ? {
+                apiKey: integrator.mdblistApiKey,
+                serverKeyProfile: serverKeyProfileFor(integrator.mdblistKeySource, config?.id ?? null),
+              }
+            : null,
           onIncomplete: () => {
             partial = true;
           },

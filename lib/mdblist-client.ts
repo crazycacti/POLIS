@@ -1,8 +1,14 @@
 import { polisEnvPositiveInt } from "@/lib/polis-env-int";
 import { collectMdblistRatings, type RatingScores } from "@/lib/ratings";
 import { fetchUpstream } from "@/lib/upstream-fetch";
-import { upstreamCredentialFingerprint } from "@/lib/upstream-guard";
-import { cachedUpstreamJson, upstreamNextRevalidateSeconds } from "@/lib/upstream-json-cache";
+import { isImdbId } from "@/lib/stremio-imdb-id";
+import { upstreamCredentialFingerprint, upstreamGuard } from "@/lib/upstream-guard";
+import {
+  cachedUpstreamJson,
+  hasFreshUpstreamJson,
+  storeUpstreamJson,
+  upstreamNextRevalidateSeconds,
+} from "@/lib/upstream-json-cache";
 
 export type MdblistMediaInfo = {
   ratings: RatingScores;
@@ -153,11 +159,21 @@ type MdblistLookupParams = {
   serverKeyProfile?: string | null;
 };
 
+type StremioType = MdblistLookupParams["stremioType"];
+
+function mdblistMediaType(stremioType: StremioType): "movie" | "show" {
+  return stremioType === "movie" ? "movie" : "show";
+}
+
+function mdblistCacheKey(version: string, stremioType: StremioType, imdbId: string): string {
+  return [version, mdblistMediaType(stremioType), imdbId].join("\0");
+}
+
 function mdblistCacheOptions(params: MdblistLookupParams, version: string, ttlMs: number) {
-  const mediaType = params.stremioType === "movie" ? "movie" : "show";
+  const mediaType = mdblistMediaType(params.stremioType);
   return {
     provider: "mdblist" as const,
-    cacheKey: [version, mediaType, params.imdbId].join("\0"),
+    cacheKey: mdblistCacheKey(version, params.stremioType, params.imdbId),
     ttlMs,
     negativeTtlMs: MDBLIST_MISSING_TTL_MS,
     label: `${mediaType} ${params.imdbId}`,
@@ -206,4 +222,86 @@ export async function fetchMdblistMediaInfo(params: MdblistLookupParams): Promis
 
   const legacy = await fetchMdblistLegacyInfo(params, ttlMs);
   return { info: legacy.value, degraded: legacy.outcome === "unavailable", retryAt: legacy.retryAt };
+}
+
+export const MDBLIST_BATCH_MAX = 200;
+const MDBLIST_BATCH_TIMEOUT_MS = 5_000;
+
+export type MdblistBatchKey = { apiKey: string; serverKeyProfile?: string | null };
+export type MdblistTitleIds = { imdbId: string; tmdbId: number | null };
+
+export function hasFreshMdblistMediaInfo(stremioType: StremioType, imdbId: string): Promise<boolean> {
+  return hasFreshUpstreamJson(
+    "mdblist",
+    mdblistCacheKey(MDBLIST_MEDIA_CACHE_VERSION, stremioType, imdbId),
+    mdblistTtlMs(),
+  );
+}
+
+// MDBList batches give Letterboxd values out of 10 and single lookups out of 5; `score` agrees in both.
+function withSingleLookupScale(record: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(record.ratings)) return record;
+  return {
+    ...record,
+    ratings: record.ratings.map((row: unknown) =>
+      row && typeof row === "object" && "source" in row && row.source === "letterboxd" ? { ...row, value: null } : row,
+    ),
+  };
+}
+
+export async function fetchMdblistTitlesInBatch(
+  params: MdblistBatchKey & { stremioType: StremioType } & ({ tmdbIds: number[] } | { imdbIds: string[] }),
+): Promise<MdblistTitleIds[] | null> {
+  const [provider, allIds] = "tmdbIds" in params ? ["tmdb", params.tmdbIds] : ["imdb", params.imdbIds];
+  const ids: (string | number)[] = allIds.slice(0, MDBLIST_BATCH_MAX);
+  if (ids.length === 0) return [];
+  const requested = new Set(ids);
+  const url = new URL(`https://api.mdblist.com/${provider}/${mdblistMediaType(params.stremioType)}`);
+  url.searchParams.set("apikey", params.apiKey);
+
+  const result = await upstreamGuard.request(
+    {
+      provider: "mdblist",
+      credentialFingerprint: upstreamCredentialFingerprint(params.apiKey),
+      serverKeyProfile: params.serverKeyProfile ?? null,
+    },
+    () =>
+      fetchUpstream(url, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, append_to_response: ["keyword"] }),
+        cache: "no-store",
+        timeoutMs: MDBLIST_BATCH_TIMEOUT_MS,
+      }),
+    async (response) => {
+      if (response.ok) return (await response.json()) as unknown;
+      await response.body?.cancel();
+      return null;
+    },
+  );
+  if (!result.ok || !Array.isArray(result.value)) return null;
+
+  const titles: MdblistTitleIds[] = [];
+  for (const record of result.value as unknown[]) {
+    if (!record || typeof record !== "object" || !("ids" in record)) continue;
+    const titleIds = record.ids as { imdb?: unknown; tmdb?: unknown } | null;
+    const imdbId = titleIds?.imdb;
+    if (typeof imdbId !== "string" || !isImdbId(imdbId)) continue;
+    const tmdbId = typeof titleIds?.tmdb === "number" ? titleIds.tmdb : null;
+    if (!requested.has(provider === "imdb" ? imdbId : (tmdbId ?? ""))) continue;
+    const info = parseMdblistMediaInfo(withSingleLookupScale(record as Record<string, unknown>));
+    if (info) {
+      await storeUpstreamJson("mdblist", mdblistCacheKey(MDBLIST_MEDIA_CACHE_VERSION, params.stremioType, imdbId), { info });
+    }
+    titles.push({ imdbId, tmdbId });
+  }
+  return titles;
+}
+
+export async function rememberMdblistLacksTitles(stremioType: StremioType, imdbIds: string[]): Promise<void> {
+  await Promise.all(
+    imdbIds.map((imdbId) =>
+      storeUpstreamJson("mdblist", mdblistCacheKey(MDBLIST_MEDIA_CACHE_VERSION, stremioType, imdbId), { info: null }),
+    ),
+  );
 }

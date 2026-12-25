@@ -1,4 +1,4 @@
-import { polisDiskCacheEnabled, readPolisDiskJson, writePolisDiskJson } from "@/lib/polis-disk-cache";
+import { polisDiskCacheEnabled, readPolisDiskJson, resolvePolisDiskCachePath, writePolisDiskJson } from "@/lib/polis-disk-cache";
 import { polisSingleflight } from "@/lib/polis-singleflight";
 import {
   PUBLIC_UPSTREAM_CREDENTIAL,
@@ -69,6 +69,20 @@ function fallbackFrom<T>(cached: Envelope<T> | null, retryAt: number | null = nu
   return { value: null, outcome: "unavailable", ...(retryAt != null ? { retryAt } : {}) };
 }
 
+function upstreamCacheNamespace(provider: UpstreamProvider): string {
+  return `api/${provider}`;
+}
+
+export async function hasFreshUpstreamJson(provider: UpstreamProvider, cacheKey: string, ttlMs: number): Promise<boolean> {
+  return (
+    (await resolvePolisDiskCachePath(upstreamCacheNamespace(provider), UPSTREAM_CACHE_SCOPE, cacheKey, ".json", ttlMs)) != null
+  );
+}
+
+export function storeUpstreamJson(provider: UpstreamProvider, cacheKey: string, value: unknown): Promise<void> {
+  return writePolisDiskJson(upstreamCacheNamespace(provider), UPSTREAM_CACHE_SCOPE, cacheKey, { at: Date.now(), value });
+}
+
 export async function cachedUpstreamJson<T>(params: {
   provider: UpstreamProvider;
   cacheKey: string;
@@ -84,7 +98,7 @@ export async function cachedUpstreamJson<T>(params: {
   guard?: UpstreamGuard;
 }): Promise<UpstreamJsonResult<T>> {
   const guard = params.guard ?? upstreamGuard;
-  const namespace = `api/${params.provider}`;
+  const namespace = upstreamCacheNamespace(params.provider);
   const readCached = async (): Promise<Envelope<T> | null> => {
     const raw = await readPolisDiskJson<unknown>(namespace, UPSTREAM_CACHE_SCOPE, params.cacheKey);
     return isEnvelope<T>(raw) ? raw : null;

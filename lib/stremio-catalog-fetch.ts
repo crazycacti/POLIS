@@ -1,3 +1,13 @@
+import { createConcurrencyLimit } from "@/lib/concurrency-limit";
+import {
+  fetchMdblistTitlesInBatch,
+  hasFreshMdblistMediaInfo,
+  MDBLIST_BATCH_MAX,
+  rememberMdblistLacksTitles,
+  type MdblistBatchKey,
+} from "@/lib/mdblist-client";
+import { polisDiskCacheEnabled } from "@/lib/polis-disk-cache";
+import { readKnownImdbId, rememberImdbId } from "@/lib/tmdb-imdb-map";
 import {
   findPolisCatalogDefinition,
   type PolisCatalogDefinition,
@@ -18,7 +28,7 @@ import { tmdbApiGetResult } from "@/lib/tmdb-api-get";
 import { rememberTmdbIdHint } from "@/lib/tmdb-resolve";
 import { fetchUpstream } from "@/lib/upstream-fetch";
 import { upstreamCredentialFingerprint, upstreamGuard } from "@/lib/upstream-guard";
-import { upstreamNextRevalidateSeconds } from "@/lib/upstream-json-cache";
+import { hasFreshUpstreamJson, upstreamNextRevalidateSeconds, type UpstreamJsonResult } from "@/lib/upstream-json-cache";
 
 export type StremioCatalogMeta = {
   id: string;
@@ -37,6 +47,15 @@ const TMDB_RESUME_POINT_LIMIT = 128;
 const TMDB_RESUME_POINT_MIN_TTL_MS = 6 * 60 * 60 * 1000;
 const TMDB_RESUME_SEEN_LIMIT = 1_000;
 const TMDB_EXTERNAL_ID_CONCURRENCY = 16;
+const TMDB_EXTERNAL_IDS_IN_FLIGHT_MAX = 12;
+const TMDB_MAX_LIST_PAGE = 500;
+const BATCH_LIST_PAGES = 6;
+const BATCH_MIN_TITLES = 10;
+const BATCH_WAIT_MAX_MS = 2_500;
+const BATCH_PAUSE_MS = 5 * 60 * 1000;
+const BATCH_PAUSED_KEYS_MAX = 1_000;
+const TMDB_STALL_FAILURES = 12;
+const TMDB_STALL_PAUSE_MS = 10_000;
 const TMDB_EXTERNAL_IDS_TTL_SEC = 30 * 24 * 60 * 60;
 const MDBLIST_CATALOG_REVALIDATE_SEC = 600;
 const MDBLIST_RESUME_POINT_LIMIT = 256;
@@ -155,29 +174,134 @@ export async function mapWithConcurrency<T, R>(
   return out;
 }
 
+const limitExternalIdLookups = createConcurrencyLimit(TMDB_EXTERNAL_IDS_IN_FLIGHT_MAX);
+let externalIdFailuresInARow = 0;
+let externalIdsPausedUntil = 0;
+
+async function externalIdsUnlessStalled(url: URL, credential: TmdbCredential): Promise<UpstreamJsonResult<unknown>> {
+  const cached = () => hasFreshUpstreamJson("tmdb", `${url.pathname}${url.search}`, TMDB_EXTERNAL_IDS_TTL_SEC * 1000);
+  if (Date.now() < externalIdsPausedUntil && !(await cached())) return { value: null, outcome: "unavailable" };
+  try {
+    const result = await tmdbApiGetResult(url, credential, { ttlSec: TMDB_EXTERNAL_IDS_TTL_SEC });
+    externalIdFailuresInARow = 0;
+    return result;
+  } catch (error) {
+    externalIdFailuresInARow += 1;
+    if (externalIdFailuresInARow >= TMDB_STALL_FAILURES) externalIdsPausedUntil = Date.now() + TMDB_STALL_PAUSE_MS;
+    throw error;
+  }
+}
+
 export async function tmdbImdbIdForItem(params: {
   tmdbId: number;
   stremioType: "movie" | "series";
   credential: TmdbCredential;
   onUnavailable?: () => void;
+  turn?: number;
 }): Promise<string | null> {
+  const known = await readKnownImdbId(params.stremioType, params.tmdbId);
+  if (known?.imdbId) {
+    await rememberCatalogTitle(params.stremioType, params.tmdbId, known.imdbId);
+    return known.imdbId;
+  }
   const kind = params.stremioType === "movie" ? "movie" : "tv";
   const url = new URL(
     `https://api.themoviedb.org/3/${kind}/${params.tmdbId}/external_ids`,
   );
-  const result = await tmdbApiGetResult(url, params.credential, {
-    ttlSec: TMDB_EXTERNAL_IDS_TTL_SEC,
-  });
+  const result = await limitExternalIdLookups(
+    () => externalIdsUnlessStalled(url, params.credential),
+    params.turn,
+  );
   if (result.outcome === "unavailable") params.onUnavailable?.();
   const raw = result.value as { imdb_id?: string | null } | null;
-  const imdb = raw?.imdb_id;
-  if (typeof imdb !== "string" || !isImdbId(imdb)) return null;
-  try {
-    await rememberTmdbIdHint(imdb, { stremioType: params.stremioType, tmdbId: params.tmdbId });
-  } catch (error) {
-    console.warn(`[polis] tmdb id hint write failed for ${imdb}`, error);
+  const imdb = typeof raw?.imdb_id === "string" && isImdbId(raw.imdb_id) ? raw.imdb_id : null;
+  if (result.outcome !== "unavailable" && !known) {
+    await rememberImdbId(params.stremioType, params.tmdbId, imdb).catch((error: unknown) =>
+      console.warn(`[polis] imdb id write failed for tmdb ${params.tmdbId}`, error),
+    );
   }
+  if (imdb) await rememberCatalogTitle(params.stremioType, params.tmdbId, imdb);
   return imdb;
+}
+
+async function rememberCatalogTitle(stremioType: "movie" | "series", tmdbId: number, imdbId: string): Promise<void> {
+  try {
+    await rememberTmdbIdHint(imdbId, { stremioType, tmdbId });
+  } catch (error) {
+    console.warn(`[polis] tmdb id hint write failed for ${imdbId}`, error);
+  }
+}
+
+async function learnTmdbTitlesInBatch(params: {
+  tmdbIds: number[];
+  stremioType: "movie" | "series";
+  ratingsKey: MdblistBatchKey;
+}): Promise<boolean> {
+  const { stremioType, ratingsKey } = params;
+  const knownImdbIds = new Map<number, string>();
+  const needed = await mapWithConcurrency(params.tmdbIds, TMDB_EXTERNAL_ID_CONCURRENCY, async (tmdbId) => {
+    const known = await readKnownImdbId(stremioType, tmdbId);
+    if (!known) return true;
+    if (!known.imdbId) return false;
+    knownImdbIds.set(tmdbId, known.imdbId);
+    return !(await hasFreshMdblistMediaInfo(stremioType, known.imdbId));
+  });
+  const tmdbIds = params.tmdbIds.filter((_, index) => needed[index]).slice(0, MDBLIST_BATCH_MAX);
+  if (tmdbIds.length < BATCH_MIN_TITLES) return true;
+  const titles = await fetchMdblistTitlesInBatch({ ...ratingsKey, stremioType, tmdbIds });
+  if (!titles) return false;
+  await mapWithConcurrency(titles, TMDB_EXTERNAL_ID_CONCURRENCY, async ({ tmdbId, imdbId }) => {
+    if (tmdbId != null && !knownImdbIds.has(tmdbId)) await rememberImdbId(stremioType, tmdbId, imdbId);
+  });
+  const answered = new Set(titles.map((title) => title.imdbId));
+  const requested = tmdbIds.flatMap((tmdbId) => knownImdbIds.get(tmdbId) ?? []);
+  await rememberUnansweredTitles(stremioType, requested, answered);
+  return true;
+}
+
+async function loadRatingsInBatch(
+  metas: StremioCatalogMeta[],
+  stremioType: "movie" | "series",
+  ratingsKey: MdblistBatchKey,
+): Promise<boolean> {
+  const fresh = await mapWithConcurrency(metas, TMDB_EXTERNAL_ID_CONCURRENCY, (meta) =>
+    hasFreshMdblistMediaInfo(stremioType, meta.id),
+  );
+  const imdbIds = metas.filter((_, index) => !fresh[index]).map((meta) => meta.id);
+  if (imdbIds.length < BATCH_MIN_TITLES) return true;
+  const titles = await fetchMdblistTitlesInBatch({ ...ratingsKey, stremioType, imdbIds });
+  if (!titles) return false;
+  await rememberUnansweredTitles(stremioType, imdbIds, new Set(titles.map((title) => title.imdbId)));
+  return true;
+}
+
+async function rememberUnansweredTitles(
+  stremioType: "movie" | "series",
+  requested: string[],
+  answered: Set<string>,
+): Promise<void> {
+  if (answered.size === 0) return;
+  await rememberMdblistLacksTitles(stremioType, requested.filter((imdbId) => !answered.has(imdbId)));
+}
+
+const pausedBatchKeys = new BoundedTtlCache<true>(BATCH_PAUSED_KEYS_MAX, BATCH_PAUSE_MS);
+
+async function waitBrieflyForBatch(load: () => Promise<boolean>, apiKey: string): Promise<void> {
+  const pauseKey = upstreamCredentialFingerprint(apiKey);
+  if (pausedBatchKeys.get(pauseKey)) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const slow = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), BATCH_WAIT_MAX_MS);
+  });
+  const loaded = load().catch((error: unknown) => {
+    console.warn(`[polis] catalog batch failed: ${errorMessageWithout(error, apiKey)}`);
+    return false;
+  });
+  const done = await Promise.race([loaded, slow]);
+  clearTimeout(timer);
+  if (done) return;
+  pausedBatchKeys.set(pauseKey, true);
+  console.warn("[polis] catalog batch was slow or refused, using single lookups for a while");
 }
 
 async function tmdbRowToCatalogMeta(params: {
@@ -189,6 +313,7 @@ async function tmdbRowToCatalogMeta(params: {
   trendRank?: number | null;
   configId?: string | null;
   onIncomplete?: () => void;
+  turn: number;
 }): Promise<StremioCatalogMeta | null> {
   const tmdbId = params.row.id;
   if (typeof tmdbId !== "number") return null;
@@ -198,6 +323,7 @@ async function tmdbRowToCatalogMeta(params: {
     stremioType: params.stremioType,
     credential: params.credential,
     onUnavailable: params.onIncomplete,
+    turn: params.turn,
   });
   if (!imdbId) return null;
 
@@ -253,6 +379,8 @@ function tmdbResumeKey(path: string, language: string, titlesSent: number): stri
 
 export function clearCatalogResumePoints(): void {
   tmdbResumePoints.clear();
+  externalIdFailuresInARow = 0;
+  externalIdsPausedUntil = 0;
   mdblistResumePoints.clear();
 }
 
@@ -278,6 +406,8 @@ function startingTmdbCursor(skip: number, resume: TmdbResumePoint | null): TmdbW
   };
 }
 
+let nextCatalogTurn = 1;
+
 async function fetchTmdbCatalogMetas(params: {
   def: PolisCatalogDefinition;
   credential: TmdbCredential;
@@ -287,8 +417,10 @@ async function fetchTmdbCatalogMetas(params: {
   posterQueryString?: string;
   configId?: string | null;
   onIncomplete?: () => void;
+  ratingsKey?: MdblistBatchKey | null;
 }): Promise<StremioCatalogMeta[]> {
   const { def, credential, language, publicBase, skip } = params;
+  const turn = nextCatalogTurn++;
   const stremioType = def.type;
   const posterQs = params.posterQueryString?.trim() || defaultPosterQueryString();
   const credentialSecret = credential.kind === "api_key" ? credential.key : credential.token;
@@ -314,18 +446,32 @@ async function fetchTmdbCatalogMetas(params: {
   const cursor = startingTmdbCursor(skip, resume);
   let listEnded = false;
 
-  while (metas.length < TMDB_CATALOG_PAGE_SIZE) {
+  const loadListPage = (page: number) => {
     const url = isTrendingCatalog
-      ? tmdbTrendingUrl(stremioType, language, cursor.tmdbPage)
+      ? tmdbTrendingUrl(stremioType, language, page)
       : new URL(`https://api.themoviedb.org/3${path}`);
     url.searchParams.set("language", language);
-    url.searchParams.set("page", String(cursor.tmdbPage));
+    url.searchParams.set("page", String(page));
+    return tmdbApiGetResult(url, credential, isTrendingCatalog ? { ttlSec: TMDB_TRENDING_TTL_SEC } : {});
+  };
 
-    const pageResult = await tmdbApiGetResult(
-      url,
-      credential,
-      isTrendingCatalog ? { ttlSec: TMDB_TRENDING_TTL_SEC } : {},
-    );
+  if (params.ratingsKey && polisDiskCacheEnabled()) {
+    const ratingsKey = params.ratingsKey;
+    const learn = async () => {
+      const pages = Array.from({ length: BATCH_LIST_PAGES }, (_, index) => cursor.tmdbPage + index);
+      const results = await Promise.all(pages.filter((page) => page <= TMDB_MAX_LIST_PAGE).map(loadListPage));
+      const tmdbIds = results.flatMap((result) =>
+        ((result.value as TmdbPaged<TmdbTrendingRow> | null)?.results ?? []).flatMap((row) =>
+          typeof row.id === "number" ? [row.id] : [],
+        ),
+      );
+      return learnTmdbTitlesInBatch({ tmdbIds: [...new Set(tmdbIds)], stremioType, ratingsKey });
+    };
+    await waitBrieflyForBatch(learn, ratingsKey.apiKey);
+  }
+
+  while (metas.length < TMDB_CATALOG_PAGE_SIZE) {
+    const pageResult = await loadListPage(cursor.tmdbPage);
     if (pageResult.outcome === "unavailable") markIncomplete();
     const raw = pageResult.value as TmdbPaged<TmdbTrendingRow> | null;
     const rows = raw?.results ?? [];
@@ -352,6 +498,7 @@ async function fetchTmdbCatalogMetas(params: {
           trendRank: isTrendingCatalog ? rowsWalkedBefore + index + 1 : null,
           configId: params.configId,
           onIncomplete: markIncomplete,
+          turn,
         }).catch((error: unknown) => {
           failedRows += 1;
           lastRowError = error;
@@ -413,6 +560,7 @@ async function fetchMdblistCatalogMetas(params: {
   skip: number;
   posterQueryString?: string;
   configId?: string | null;
+  ratingsKey?: MdblistBatchKey | null;
 }): Promise<StremioCatalogMeta[]> {
   const { def, apiKey, publicBase, skip } = params;
   if (def.provider.kind !== "mdblist") return [];
@@ -499,6 +647,11 @@ async function fetchMdblistCatalogMetas(params: {
     mdblistResumePoints.set(mdblistResumeKey(resumePath, credentialFingerprint, skip + metas.length), nextPage);
   }
 
+  if (params.ratingsKey && polisDiskCacheEnabled()) {
+    const ratingsKey = params.ratingsKey;
+    await waitBrieflyForBatch(() => loadRatingsInBatch(metas, def.type, ratingsKey), ratingsKey.apiKey);
+  }
+
   return metas;
 }
 
@@ -514,6 +667,7 @@ export async function fetchPolisCatalogMetas(params: {
   catalogDefinitions?: PolisCatalogDefinition[];
   configId?: string | null;
   onIncomplete?: () => void;
+  ratingsKey?: MdblistBatchKey | null;
 }): Promise<StremioCatalogMeta[]> {
   const def = findPolisCatalogDefinition(
     params.type,
@@ -544,6 +698,7 @@ async function fetchCatalogMetasForDefinition(
       posterQueryString: params.posterQueryString,
       configId: params.configId,
       onIncomplete: params.onIncomplete,
+      ratingsKey: params.ratingsKey,
     });
   }
 
@@ -555,5 +710,6 @@ async function fetchCatalogMetasForDefinition(
     skip,
     posterQueryString: params.posterQueryString,
     configId: params.configId,
+    ratingsKey: params.ratingsKey,
   });
 }
