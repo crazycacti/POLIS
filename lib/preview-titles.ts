@@ -15,7 +15,9 @@ const PREVIEW_CACHE_NAMESPACE = "preview-titles";
 const PREVIEW_CACHE_SCOPE = "g";
 const PREVIEW_CACHE_KEY = `trending-all-week-${PREVIEW_TITLES_LANGUAGE}`;
 
-type TrendingCandidate = { tmdbId: number; title: string; type: "movie" | "series" };
+const RELEASE_YEAR = /^\d{4}/;
+
+type TrendingCandidate = { tmdbId: number; title: string; type: "movie" | "series"; year: string | null };
 
 export function trendingPreviewCandidates(payload: unknown): TrendingCandidate[] {
   if (!payload || typeof payload !== "object") return [];
@@ -31,7 +33,9 @@ export function trendingPreviewCandidates(payload: unknown): TrendingCandidate[]
     const rawTitle = type === "movie" ? record.title : record.name;
     const title = typeof rawTitle === "string" ? rawTitle.trim() : "";
     if (!title) continue;
-    out.push({ tmdbId: record.id, title, type });
+    const date = type === "movie" ? record.release_date : record.first_air_date;
+    const year = typeof date === "string" ? (RELEASE_YEAR.exec(date)?.[0] ?? null) : null;
+    out.push({ tmdbId: record.id, title, type, year });
   }
   return out;
 }

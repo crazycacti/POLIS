@@ -58,7 +58,7 @@ export function SetupCustomBadgesPanel(props: {
   return (
     <section aria-labelledby="custom-badges-heading" className="mb-10">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold text-white" id="custom-badges-heading">
+        <h2 className="text-lg font-semibold text-white" id="custom-badges-heading">
           Your badges
           <span className="ml-2 text-sm font-normal tabular-nums text-zinc-400">
             {badges.length}
@@ -79,7 +79,7 @@ export function SetupCustomBadgesPanel(props: {
       </div>
 
       {badges.length === 0 ? (
-        <div className="flex flex-wrap items-center gap-3 border-t border-white/5 pt-4">
+        <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-zinc-400">No badges yet.</p>
           <button className="polis-btn-secondary" onClick={add} type="button">
             <Plus aria-hidden className="h-4 w-4" />
@@ -87,15 +87,15 @@ export function SetupCustomBadgesPanel(props: {
           </button>
         </div>
       ) : (
-        <ol className="border-t border-white/5">
+        <ol>
           {badges.map((badge, index) => (
             <li
               aria-label={`Badge ${index + 1}`}
-              className="grid gap-4 border-b border-white/5 py-5 sm:grid-cols-2"
+              className="grid gap-4 py-5 sm:grid-cols-2"
               key={index}
             >
               {!badge.text.trim() && !badge.icon ? (
-                <p className="text-sm text-amber-200/95 sm:col-span-2" role="alert">
+                <p className="text-sm text-amber-200 sm:col-span-2" role="alert">
                   Add text or an icon, or this badge is not saved.
                 </p>
               ) : null}

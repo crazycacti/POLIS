@@ -2,6 +2,8 @@ import { describe, expect, it } from "bun:test";
 
 import {
   STREMIO_MANIFEST_PATH,
+  addonDeepLink,
+  addonWebInstallUrl,
   configConfigurePath,
   configStremioManifestPath,
   polisConfigureUrl,
@@ -33,4 +35,10 @@ describe("stremioUserInstallUrl", () => {
       "https://polis.example/abc/configure",
     );
   });
+});
+
+it("addon links open the app only for https installs", () => {
+  expect(addonDeepLink("https://polis.example/abc/manifest.json")).toBe("stremio://polis.example/abc/manifest.json");
+  expect(addonDeepLink("http://localhost:3000/abc/manifest.json")).toBeNull();
+  expect(addonWebInstallUrl("https://polis.example/a/manifest.json")).toContain("addon=https%3A%2F%2Fpolis.example");
 });

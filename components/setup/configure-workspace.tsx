@@ -47,23 +47,22 @@ export function ConfigureWorkspace(
 
   if (configMissing) {
     return (
-      <div className="mx-auto max-w-lg px-6 py-16 text-center">
-        <h1 className="text-xl font-semibold text-white">Profile not found</h1>
-        <p className="mt-2 text-sm text-zinc-400">
-          No configuration exists for this id. Start a new profile at{" "}
-          <a className="text-cyan-400/90 underline" href="/configure">
-            /configure
-          </a>
-          .
-        </p>
+      <div className="mx-auto max-w-sm px-6 py-24">
+        <h1 className="text-2xl font-semibold tracking-tight text-white">Profile not found</h1>
+        <p className="mb-6 mt-2 text-sm text-zinc-400">It was deleted or its install URL changed.</p>
+        <a className="polis-btn" href="/configure">
+          Set up a new profile
+        </a>
       </div>
     );
   }
 
   if (!authChecked) {
     return (
-      <div className="mx-auto max-w-5xl px-4 py-16 text-center sm:px-6 text-sm text-zinc-400">
-        Loading…
+      <div aria-busy="true" className="min-h-[70vh]">
+        <span className="sr-only" role="status">
+          Loading profile
+        </span>
       </div>
     );
   }
@@ -79,18 +78,5 @@ export function ConfigureWorkspace(
     );
   }
 
-  const lockedConfigId = configId ?? undefined;
-
-  return (
-    <SetupWorkspace
-      {...props}
-      fixedConfigId={lockedConfigId}
-      pageTitle={lockedConfigId ? "Configure addon" : "Configure POLIS"}
-      pageHint={
-        lockedConfigId
-          ? "Update overlays and catalogs for this profile."
-          : "Tune posters, then save to get your install URL."
-      }
-    />
-  );
+  return <SetupWorkspace {...props} fixedConfigId={configId ?? undefined} />;
 }

@@ -1,14 +1,11 @@
 "use client";
 
-import { Plus, SlidersHorizontal, X } from "lucide-react";
+import { MoreHorizontal, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { CopyButton } from "@/components/copy-button";
 import { SetupDialog, SetupDialogCancel } from "@/components/setup/setup-dialog";
 import { SetupMenu } from "@/components/setup/setup-menu";
-import { SelectionCheck } from "@/components/setup/setup-ui";
-import { DEMO_TITLES } from "@/lib/demo-catalog";
-import { demoPosterThumbPath } from "@/lib/demo-poster-urls";
 import {
   applyLookFields,
   decodeLookCode,
@@ -19,11 +16,8 @@ import {
   rejectedLookFields,
 } from "@/lib/poster-look-code";
 import { applyStarterLook, matchesStarterLook, STARTER_LOOKS } from "@/lib/poster-looks";
-import { serializePosterQuery, type PosterOverlayQuery } from "@/lib/poster-query";
-import { PREVIEW_SMALL_THUMB_WIDTH, previewThumbSrcSet } from "@/lib/preview-sizes";
+import type { PosterOverlayQuery } from "@/lib/poster-query";
 
-const LOOK_PREVIEW_DEMO_ID = DEMO_TITLES[0]!.id;
-const LOOK_TILE_SIZES = "132px";
 const LS_MY_LOOKS = "polis_my_looks";
 const MAX_SAVED_LOOKS = 12;
 const MAX_LOOK_NAME_LENGTH = 40;
@@ -60,59 +54,39 @@ function writeSavedLooks(looks: SavedLook[]): boolean {
   }
 }
 
-function LookTile(props: {
-  label: string;
-  preview: PosterOverlayQuery;
-  selected: boolean;
-  onSelect: () => void;
-  onRemove?: () => void;
-}) {
-  const query = serializePosterQuery(props.preview);
+function LookPill(props: { label: string; selected: boolean; onSelect: () => void; onRemove?: () => void }) {
   return (
-    <div className="relative">
+    <span
+      className={`inline-flex min-w-0 items-center rounded-full transition-colors ${
+        props.selected ? "bg-white text-black" : "bg-white/8 text-zinc-300 hover:bg-white/15 hover:text-white"
+      }`}
+    >
       <button
         aria-pressed={props.selected}
-        className="polis-focus group flex w-full flex-col gap-2 rounded-lg p-1.5 text-left"
+        className={`polis-focus min-h-10 max-w-56 truncate rounded-full pl-4 max-sm:pl-3 text-sm font-medium pointer-coarse:min-h-11 ${
+          props.onRemove ? "pr-1" : "pr-4 max-sm:pr-3"
+        }`}
         onClick={props.onSelect}
         type="button"
       >
-        <span className="relative block">
-          <img
-            alt=""
-            className={`${props.preview.posterShape === "landscape" ? "aspect-video" : "aspect-2/3"} w-full rounded-md object-cover ${props.selected ? "ring-2 ring-cyan-400" : ""}`}
-            decoding="async"
-            height={198}
-            loading="lazy"
-            sizes={LOOK_TILE_SIZES}
-            src={demoPosterThumbPath(LOOK_PREVIEW_DEMO_ID, query, PREVIEW_SMALL_THUMB_WIDTH)}
-            srcSet={previewThumbSrcSet((width) => demoPosterThumbPath(LOOK_PREVIEW_DEMO_ID, query, width))}
-            width={132}
-          />
-          {props.selected ? <SelectionCheck /> : null}
-        </span>
-        <span
-          className={`truncate px-0.5 text-sm ${props.selected ? "text-white" : "text-zinc-400 group-hover:text-zinc-200"}`}
-        >
-          {props.label}
-        </span>
+        {props.label}
       </button>
       {props.onRemove ? (
         <button
           aria-label={`Remove ${props.label}`}
-          className="absolute right-0 top-0 flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-zinc-300 hover:text-white"
+          className="polis-focus flex h-10 w-9 items-center justify-center rounded-full opacity-70 hover:opacity-100 pointer-coarse:h-11 pointer-coarse:w-11"
           onClick={props.onRemove}
           type="button"
         >
-          <X aria-hidden className="h-4 w-4" />
+          <X aria-hidden className="h-3.5 w-3.5" />
         </button>
       ) : null}
-    </div>
+    </span>
   );
 }
 
 export function SetupLooks(props: {
   overlay: PosterOverlayQuery;
-  previewOverlay: PosterOverlayQuery;
   onChange: (overlay: PosterOverlayQuery) => void;
   origin: string;
   initialLookCode: string | null;
@@ -120,7 +94,7 @@ export function SetupLooks(props: {
   onReset: () => void;
   resetDisabled: boolean;
 }) {
-  const { overlay, previewOverlay, onChange, onLookLinkConsumed } = props;
+  const { overlay, onChange, onLookLinkConsumed } = props;
   const [saved, setSaved] = useState<SavedLook[]>([]);
   const [dialog, setDialog] = useState<LookDialog>(null);
   const [name, setName] = useState("");
@@ -225,14 +199,16 @@ export function SetupLooks(props: {
   }
 
   return (
-    <section aria-labelledby="looks-heading" className="mb-10">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <section aria-labelledby="looks-heading" className="mb-6">
+      <div className="mb-2 flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-white" id="looks-heading">
           Look
         </h2>
         <SetupMenu
-          icon={SlidersHorizontal}
+          icon={MoreHorizontal}
+          iconOnly
           items={[
+            { label: "Save this look", onSelect: () => openDialog("save"), disabled: saved.length >= MAX_SAVED_LOOKS },
             { label: "Share link", onSelect: () => openDialog("share") },
             { label: "Import", onSelect: () => openDialog("import") },
             { label: "Edit as JSON", onSelect: () => openDialog("json") },
@@ -268,13 +244,12 @@ export function SetupLooks(props: {
         </p>
       ) : null}
 
-      <div aria-labelledby="looks-heading" className="grid grid-cols-3 gap-3 sm:grid-cols-6" role="group">
+      <div aria-labelledby="looks-heading" className="flex flex-wrap gap-2" role="group">
         {STARTER_LOOKS.map((look) => (
-          <LookTile
+          <LookPill
             key={look.id}
             label={look.label}
             onSelect={() => onChange(applyStarterLook(overlay, look))}
-            preview={applyStarterLook(previewOverlay, look)}
             selected={matchesStarterLook(overlay, look)}
           />
         ))}
@@ -283,26 +258,15 @@ export function SetupLooks(props: {
           if (!fields) return null;
           const applied = applyLookFields(overlay, fields);
           return (
-            <LookTile
+            <LookPill
               key={look.id}
               label={look.name}
               onRemove={() => removeSaved(look.id)}
               onSelect={() => onChange(applied)}
-              preview={applyLookFields(previewOverlay, fields)}
               selected={encodeLookCode(applied) === currentCode}
             />
           );
         })}
-        {saved.length < MAX_SAVED_LOOKS ? (
-          <button
-            className={`flex ${overlay.posterShape === "landscape" ? "aspect-video" : "aspect-2/3"} flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-white/15 text-sm text-zinc-400 transition-colors hover:border-white/30 hover:text-white`}
-            onClick={() => openDialog("save")}
-            type="button"
-          >
-            <Plus aria-hidden className="h-5 w-5" />
-            Save current
-          </button>
-        ) : null}
       </div>
 
       <SetupDialog

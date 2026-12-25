@@ -1,13 +1,13 @@
 "use client";
 
-export type SetupTab = "style" | "catalogs" | "keys";
+export type SetupTab = "style" | "catalogs" | "install";
 
 export type SetupTabStatus = { text: string; needsAction: boolean };
 
-const TABS: { id: SetupTab; label: string }[] = [
-  { id: "keys", label: "API keys" },
-  { id: "style", label: "Overlays" },
+export const SETUP_TABS: { id: SetupTab; label: string }[] = [
+  { id: "style", label: "Posters" },
   { id: "catalogs", label: "Catalogs" },
+  { id: "install", label: "Install" },
 ];
 
 export function SetupTabs(props: {
@@ -16,24 +16,28 @@ export function SetupTabs(props: {
   statuses: Record<SetupTab, SetupTabStatus> | null;
 }) {
   return (
-    <nav aria-label="Setup sections" className="mb-6 flex gap-1 border-b border-white/5 sm:gap-2">
-      {TABS.map((tab) => {
+    <nav aria-label="Setup steps" className="-mx-2 flex shrink-0 gap-2 sm:gap-6">
+      {SETUP_TABS.map((tab) => {
         const status = props.statuses?.[tab.id] ?? null;
         const active = props.active === tab.id;
         return (
           <button
-            aria-current={active ? "page" : undefined}
-            className={`polis-focus -mb-px flex min-h-11 flex-1 flex-col items-center justify-center rounded-t-md border-b-2 px-3 pb-2 pt-1.5 transition-colors sm:flex-none sm:items-start sm:px-4 ${
-              active ? "border-cyan-400" : "border-transparent hover:bg-white/5"
-            }`}
+            aria-current={active ? "step" : undefined}
+            className="polis-focus group flex min-h-14 flex-col items-start justify-center rounded-lg px-2 text-left"
             key={tab.id}
             onClick={() => props.onChange(tab.id)}
             type="button"
           >
-            <span className={`text-sm font-medium ${active ? "text-white" : "text-zinc-300"}`}>{tab.label}</span>
-            {status ? (
-              <span className={`text-xs ${status.needsAction ? "text-amber-300" : "text-zinc-400"}`}>{status.text}</span>
-            ) : null}
+            <span
+              className={`text-xl font-semibold tracking-tight transition-colors sm:text-2xl ${
+                active ? "text-white" : "text-zinc-400 group-hover:text-zinc-200"
+              }`}
+            >
+              {tab.label}
+            </span>
+            <span className={`min-h-5 text-sm ${status?.needsAction ? "text-amber-200" : "text-zinc-400"}`}>
+              {status?.text}
+            </span>
           </button>
         );
       })}

@@ -27,7 +27,7 @@ Poster overlays for Stremio, Aurora Media Center and AIOMetadata: ratings, trend
 - **Text size:** Small, Medium, Large or TV sets every label size at once, and each size can still be tuned on its own.
 - **Places title logos:** from TMDB, Fanart.tv or TheTVDB, on a 3 by 3 grid, with a shadow and a scrim when the art behind is too bright.
 - **Picks artwork:** TMDB, Fanart.tv, TheTVDB, MetaHub, AniList or Kitsu, with a fallback source.
-- **Does landscape too:** backdrops with logo, score and trend tag for clients that show wide art.
+- **Does landscape too:** backdrops with logo, score and trend tag for clients that show landscape art.
 - **Episode thumbnails:** optional score, New, episode number, and premiere and finale tags on episode stills, as corner tags, a title band, or in the poster style. Off by default; when on, POLIS serves the stills.
 - **Serves catalogs:** TMDB trending, popular, top rated, in theaters, upcoming, on the air and airing today, your MDBList watchlist, and any MDBList list, including the most-liked public lists. Rename them, reorder them, and keep any of them off Home so they only show in Discover.
 - **Saves profiles:** each profile gets its own install URL and a password. Looks can be saved, shared as a code and edited as JSON.
@@ -42,21 +42,21 @@ Open the configure page on the public instance, [polis.thatscrazy.dev/configure]
 
 1. Pick a look and adjust the parts you want.
 2. Choose catalogs, or leave the defaults.
-3. Select **Create profile** and set a password.
+3. Under **Install**, add the keys it asks for, set a password and select **Create profile**.
 4. Select **Install in Stremio**, or copy the install URL into your player.
 
-The install URL contains your profile id, and anyone with it can use POLIS with the keys saved in that profile. Don't post it publicly. If it leaks, open **More install options** and select **New install URL**; the old URL stops working. Saved keys are encrypted on the server.
+The install URL contains your profile id, and anyone with it can use POLIS with the keys saved in that profile. Don't post it publicly. If it leaks, open **Install** and select **New install URL**; the old URL stops working. Saved keys are encrypted on the server.
 
 ### AIOMetadata
 
-Open **More install options** to copy `customPosterUrlPattern` and `customLandscapeUrlPattern`. These work without a profile. The `{tmdb_key?}`, `{mdblist_key?}` and `{fanart_key?}` placeholders take the keys you already set in AIOMetadata.
+Open **Install**, choose **In AIOMetadata**, and copy the poster and landscape URL patterns. These work without a profile. The `{tmdb_key?}`, `{mdblist_key?}` and `{fanart_key?}` placeholders take the keys you already set in AIOMetadata.
 
 - The public instance has no server keys. Without a TMDB key in AIOMetadata, poster URLs answer 503 Unavailable. Without an MDBList key, posters leave out ratings from sites other than TMDB, trend tags, quality badges and age labels.
 - A self-hosted server with its own keys uses them when a placeholder is empty.
 
 ### Keys on the public instance
 
-The public instance has no server keys. Add your own TMDB key under **API keys**. Add an MDBList key too if your look shows ratings from sites other than TMDB, trend tags, quality badges or age labels, or if you use watchlist or list catalogs; **Use TMDB only** turns those parts off. Fanart.tv and TheTVDB are optional. Your keys are saved in your profile and used only for your posters and catalogs. A TheTVDB key with a PIN stays in your browser and works only in the preview.
+The public instance has no server keys. Add your own TMDB key under **Install**. Add an MDBList key too if your look shows ratings from sites other than TMDB, trend tags, quality badges or age labels, or if you use watchlist or list catalogs; **Use TMDB only** turns those parts off. Fanart.tv and TheTVDB are optional. Your keys are saved in your profile and used only for your posters and catalogs. A TheTVDB key with a PIN stays in your browser and works only in the preview.
 
 On a self-hosted server you can set server keys instead. Each profile then gets a daily share of them, and limits apply per client. Watchlist and list catalogs always need the visitor's own MDBList key.
 
@@ -145,6 +145,7 @@ Settings come from `.env`. Only the first group is needed.
 | `POLIS_PROFILE_CREATE_PER_HOUR` | 60 |
 | `POLIS_KEY_VALIDATIONS_PER_CLIENT_PER_MIN` | 20 |
 | `POLIS_LIST_DISCOVERS_PER_CLIENT_PER_MIN` | 10 |
+| `POLIS_TITLE_SEARCHES_PER_CLIENT_PER_MIN` | 30 |
 | `POLIS_PREVIEW_RENDERS_PER_CLIENT_PER_MIN` | 40 |
 | `POLIS_PREVIEW_SERVER_KEY_RENDERS_PER_MIN` | 150 |
 | `POLIS_PREVIEW_CALLER_KEY_RENDERS_PER_MIN` | 600 |

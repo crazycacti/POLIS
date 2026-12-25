@@ -1,7 +1,7 @@
 "use client";
 
-import { Eye, EyeOff } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronDown, Eye, EyeOff } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { ApiKeyProvider, ApiKeyValidateResult } from "@/lib/api-key-validate";
 import { inferTmdbCredentialParams } from "@/lib/tmdb-credential-infer";
@@ -231,7 +231,7 @@ function ApiKeyRow(props: {
   }
 
   return (
-    <li className="py-4" ref={rowRef}>
+    <li className="py-3" ref={rowRef}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           <p className="text-sm font-medium text-zinc-100">{def.label}</p>
@@ -243,22 +243,24 @@ function ApiKeyRow(props: {
             {statusLabel}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            className="inline-flex min-h-10 items-center rounded-full px-3 text-xs text-cyan-400/90 underline-offset-2 hover:text-cyan-300 hover:underline polis-focus"
-            href={def.href}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            Get a key
-          </a>
+        <div className="flex flex-wrap items-center gap-5">
+          {canRemove && !editing ? null : (
+            <a
+              className="polis-link-btn -mx-3 pointer-coarse:min-h-11"
+              href={def.href}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              Get a key
+            </a>
+          )}
           {!editing ? (
             <button className="polis-btn-secondary" onClick={openEditor} ref={editButtonRef} type="button">
               {browserValue || source.hasProfile ? "Replace" : source.hasServer ? "Use my own key" : "Add key"}
             </button>
           ) : null}
           {!editing && canRemove ? (
-            <button className="polis-btn-secondary" onClick={remove} type="button">
+            <button className="polis-link-btn -mx-3 pointer-coarse:min-h-11" onClick={remove} type="button">
               Remove
             </button>
           ) : null}
@@ -318,65 +320,58 @@ function ApiKeyRow(props: {
   );
 }
 
-function ApiKeyGroup(props: {
-  title: string;
-  required: boolean;
-  rows: ApiKeyRowDef[];
-  keys: Record<ApiKeyProvider, ApiKeyRowSource>;
-  onSave: (id: ApiKeyProvider, value: string) => void;
-  onRemove: (id: ApiKeyProvider) => void;
-}) {
-  const headingId = `api-keys-${props.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-  return (
-    <section aria-labelledby={headingId} className="mb-8">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-400" id={headingId}>
-        {props.title}
-      </h3>
-      <ul className="divide-y divide-white/5">
-        {props.rows.map((def) => (
-          <ApiKeyRow
-            def={def}
-            key={def.id}
-            onRemove={props.onRemove}
-            onSave={props.onSave}
-            required={props.required}
-            source={props.keys[def.id]}
-          />
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 export function SetupApiKeysPanel(props: {
   keys: Record<ApiKeyProvider, ApiKeyRowSource>;
   onSave: (id: ApiKeyProvider, value: string) => void;
   onRemove: (id: ApiKeyProvider) => void;
   mdblistRequired: boolean;
+  onUseTmdbOnly: (() => void) | null;
+  optionalOpen: boolean;
+  onOptionalOpenChange: (open: boolean) => void;
 }) {
+  const { optionalOpen } = props;
+  const optionalId = useId();
   const requiredRows = props.mdblistRequired ? [TMDB_KEY, MDBLIST_KEY] : [TMDB_KEY];
   const optionalRows = props.mdblistRequired ? ART_SOURCE_KEYS : [MDBLIST_KEY, ...ART_SOURCE_KEYS];
+  const row = (def: ApiKeyRowDef, required: boolean) => (
+    <ApiKeyRow
+      def={def}
+      key={def.id}
+      onRemove={props.onRemove}
+      onSave={props.onSave}
+      required={required}
+      source={props.keys[def.id]}
+    />
+  );
   return (
     <section aria-labelledby="api-keys-heading" className="mb-10">
-      <h2 className="mb-4 text-lg font-semibold text-white" id="api-keys-heading">
-        API keys
-      </h2>
-      <ApiKeyGroup
-        keys={props.keys}
-        onRemove={props.onRemove}
-        onSave={props.onSave}
-        required
-        rows={requiredRows}
-        title="Required"
-      />
-      <ApiKeyGroup
-        keys={props.keys}
-        onRemove={props.onRemove}
-        onSave={props.onSave}
-        required={false}
-        rows={optionalRows}
-        title="Optional"
-      />
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-4">
+        <h2 className="text-lg font-semibold text-white" id="api-keys-heading">
+          API keys
+        </h2>
+        {props.onUseTmdbOnly ? (
+          <button className="polis-link-btn -mr-3 pointer-coarse:min-h-11" onClick={props.onUseTmdbOnly} type="button">
+            Use TMDB only
+          </button>
+        ) : null}
+      </div>
+      <ul>{requiredRows.map((def) => row(def, true))}</ul>
+      <button
+        aria-controls={optionalId}
+        aria-expanded={optionalOpen}
+        className="polis-focus flex min-h-13 w-full items-center justify-between rounded-md text-left text-sm text-zinc-300 hover:text-white"
+        onClick={() => props.onOptionalOpenChange(!optionalOpen)}
+        type="button"
+      >
+        Optional keys
+        <ChevronDown
+          aria-hidden
+          className={`h-4 w-4 text-zinc-400 transition-transform motion-reduce:transition-none ${optionalOpen ? "rotate-180" : ""}`}
+        />
+      </button>
+      <ul hidden={!optionalOpen} id={optionalId}>
+        {optionalRows.map((def) => row(def, false))}
+      </ul>
     </section>
   );
 }

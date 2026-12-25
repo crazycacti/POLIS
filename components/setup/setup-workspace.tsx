@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 
+import { CREATE_PROFILE_FORM_ID, SetupInstallPanel, type InstallTarget } from "@/components/setup/setup-install-panel";
+import { useOverlayUndo } from "@/components/setup/use-overlay-undo";
 import { SetupApiKeysPanel } from "@/components/setup/setup-api-keys-panel";
 import { SetupOverlayPanel } from "@/components/setup/setup-overlay-panel";
 import { SetupCustomBadgesPanel } from "@/components/setup/setup-custom-badges-panel";
@@ -11,7 +13,7 @@ import { SetupPreviewSidebar, type PreviewImageSrcs } from "@/components/setup/s
 import { useDebouncedValue } from "@/components/setup/use-preloaded-poster-src";
 import { SetupCatalogsPanel } from "@/components/setup/setup-catalogs-panel";
 import { SetupTabs, type SetupTab, type SetupTabStatus } from "@/components/setup/setup-tabs";
-import { SetupSaveBar, type SetupSaveStatus } from "@/components/setup/setup-save-bar";
+import { SetupSaveBar, type SetupBarAction, type SetupSaveStatus } from "@/components/setup/setup-save-bar";
 import type { PolisCatalogDefinition } from "@/lib/polis-catalogs";
 import { SetupPasswordDialog } from "@/components/setup/setup-password-dialog";
 import { stremioUserInstallUrl } from "@/lib/polis-install-urls";
@@ -120,8 +122,8 @@ const PREVIEW_TITLES_DEBOUNCE_MS = 600;
 const CONFIG_FETCH_INIT = { credentials: "include" as const };
 
 const ARTWORK_KEY_NOTICE: Partial<Record<NonNullable<ArtworkSourceKey>, string>> = {
-  fanart: "Fanart.tv art needs a Fanart key. Add it under API keys or choose another source.",
-  tvdb: "TheTVDB art needs a TVDB key. Add it under API keys or choose another source.",
+  fanart: "Fanart.tv art needs a Fanart key. Add it under Install or choose another source.",
+  tvdb: "TheTVDB art needs a TVDB key. Add it under Install or choose another source.",
 };
 
 function profileKeyInputs(raw: SetupKeyInputs): SetupKeyInputs {
@@ -162,11 +164,14 @@ export function SetupWorkspace(props: {
   hasServerTvdb: boolean;
   initialOverlay: PosterOverlayQuery;
   fixedConfigId?: string;
-  pageTitle?: string;
-  pageHint?: string;
 }) {
   const [tab, setTab] = useState<SetupTab>("style");
-  const tabChosen = useRef(false);
+  const [installTarget, setInstallTarget] = useState<InstallTarget>("addon");
+  const [justCreated, setJustCreated] = useState(false);
+  const [optionalKeysOpen, setOptionalKeysOpen] = useState(false);
+  const [tintSrc, setTintSrc] = useState<string | null>(null);
+  const [pointedPart, setPointedPart] = useState<PosterPart | null>(null);
+  const markCreatedSeen = useCallback(() => setJustCreated(false), []);
   const [openPosterPart, setOpenPosterPart] = useState<PosterPart | null>(null);
   const [overlay, setOverlay] = useState(props.initialOverlay);
   const [imdbPreview, setImdbPreview] = useState("tt12042730");
@@ -192,7 +197,6 @@ export function SetupWorkspace(props: {
   const [customBadges, setCustomBadges] = useState<CustomBadge[]>([]);
   const [catalogsCustomized, setCatalogsCustomized] = useState(false);
   const [catalogsHydrated, setCatalogsHydrated] = useState(false);
-  const [setupHydrated, setSetupHydrated] = useState(false);
   const [baselineSource, setBaselineSource] = useState<BaselineSource | null>(null);
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
   const [sentKeyInputs, setSentKeyInputs] = useState<SetupKeyInputs>(NO_KEY_INPUTS);
@@ -204,9 +208,16 @@ export function SetupWorkspace(props: {
     [props.initialOverlay],
   );
 
-  const changeOverlay = useCallback((next: SetStateAction<PosterOverlayQuery>) => {
-    setOverlay(next);
-  }, []);
+  const debouncedOverlay = useDebouncedValue(overlay, 400);
+  const { markEdited, reset: resetUndo, undo, canUndo } = useOverlayUndo(overlay, debouncedOverlay, setOverlay, tab === "style");
+
+  const changeOverlay = useCallback(
+    (next: SetStateAction<PosterOverlayQuery>) => {
+      markEdited();
+      setOverlay(next);
+    },
+    [markEdited],
+  );
 
   const changeArtwork = useCallback(
     (next: SetStateAction<PosterOverlayQuery>) => {
@@ -310,6 +321,7 @@ export function SetupWorkspace(props: {
           const serverOverlay = parsePosterOverlayQuery(new URLSearchParams(data.posterQuery));
           baselineQuery = serializePosterQuery(serverOverlay);
           setOverlay(serverOverlay);
+          resetUndo(serverOverlay);
         }
         const serverCatalogs =
           Array.isArray(data.catalogs) && data.catalogs.length > 0 ? data.catalogs : null;
@@ -332,7 +344,7 @@ export function SetupWorkspace(props: {
     return () => {
       cancelled = true;
     };
-  }, [catalogsHydrated, configId, configLoadAttempt, initialQueryString, origin]);
+  }, [catalogsHydrated, configId, configLoadAttempt, initialQueryString, origin, resetUndo]);
 
   useEffect(() => {
     setLookCodeParam(lookCodeFromSearch(window.location.search));
@@ -357,7 +369,6 @@ export function SetupWorkspace(props: {
     () => serializePosterQuery(showcasePosterOverlay()),
     [],
   );
-  const debouncedOverlay = useDebouncedValue(overlay, 400);
   const savableBadges = useMemo(
     () => customBadges.filter((badge) => parseCustomBadges([badge]) != null),
     [customBadges],
@@ -388,7 +399,6 @@ export function SetupWorkspace(props: {
   );
   const idOk = isImdbId(imdbPreview);
   const hasPreviewCredential = props.hasServerTmdb || Boolean(userAuthParams);
-  const hasCatalogTmdb = props.hasServerTmdb || Boolean(userAuthParams);
   const hasMdblist = hasMdblistCredential(
     props.hasServerMdblist,
     browserArtworkKeys.mdblistApiKey,
@@ -441,28 +451,11 @@ export function SetupWorkspace(props: {
 
   const lookNeedsMissingMdblist =
     missingKeyNames.includes("MDBList") && overlayUsesMdblist(overlay);
-  const overlayKeysMessage = useMemo(() => {
-    const needsTmdb = missingKeyNames.includes("TMDB");
-    if (needsTmdb && lookNeedsMissingMdblist) return "Posters need a TMDB key, and this look needs an MDBList key.";
-    if (needsTmdb) return "Posters need a TMDB key.";
-    if (lookNeedsMissingMdblist) return "This look needs an MDBList key for ratings and labels.";
-    return null;
-  }, [missingKeyNames, lookNeedsMissingMdblist]);
-
-  useEffect(() => {
-    if (!catalogsHydrated || !overlaySettled) return;
-
-    if (!setupHydrated) {
-      setSetupHydrated(true);
-      if (!hasRequiredKeys && !tabChosen.current) setTab("keys");
-    }
-  }, [catalogsHydrated, overlaySettled, setupHydrated, hasRequiredKeys]);
-
-  const activeTab: SetupTab | null = setupHydrated ? tab : null;
+  const activeTab: SetupTab | null = overlaySettled ? tab : null;
 
   function chooseTab(next: SetupTab) {
-    tabChosen.current = true;
     setTab(next);
+    window.scrollTo({ top: 0 });
   }
 
   const artworkKeys: ArtworkKeyAvailability = useMemo(
@@ -484,8 +477,8 @@ export function SetupWorkspace(props: {
   );
 
   const defaultCatalogSelection = useMemo(
-    () => defaultCatalogsForCredentials(hasCatalogTmdb, hasCatalogMdblist),
-    [hasCatalogTmdb, hasCatalogMdblist],
+    () => defaultCatalogsForCredentials(true, hasCatalogMdblist),
+    [hasCatalogMdblist],
   );
 
   useEffect(() => {
@@ -729,22 +722,22 @@ export function SetupWorkspace(props: {
     [overlay],
   );
 
+  const isNewProfile = !configId;
   const tabStatuses = useMemo<Record<SetupTab, SetupTabStatus> | null>(() => {
     if (!overlaySettled) return null;
+    const missing = missingKeyNames.length;
     return {
-      keys: hasRequiredKeys
-        ? { text: "Ready", needsAction: false }
-        : {
-            text: missingKeyNames.length === 1 ? `${missingKeyNames[0]} needed` : `${missingKeyNames.length} keys needed`,
-            needsAction: true,
-          },
       style: { text: starterLookName, needsAction: false },
       catalogs: {
         text: `${selectedCatalogs.length} ${selectedCatalogs.length === 1 ? "row" : "rows"}`,
         needsAction: selectedCatalogs.length === 0,
       },
+      install:
+        missing > 0
+          ? { text: missing === 1 ? "1 key needed" : `${missing} keys needed`, needsAction: !isNewProfile }
+          : { text: isNewProfile ? "Password needed" : "Ready", needsAction: false },
     };
-  }, [hasRequiredKeys, missingKeyNames, overlaySettled, selectedCatalogs.length, starterLookName]);
+  }, [isNewProfile, missingKeyNames, overlaySettled, selectedCatalogs.length, starterLookName]);
 
   const saveStatus: SetupSaveStatus = configSaving
     ? "saving"
@@ -877,6 +870,13 @@ export function SetupWorkspace(props: {
         setConfigId(null);
         setConfigExists(false);
         clearStoredConfigId();
+        if (password === undefined) {
+          setInstallUrl(null);
+          setConfigError("This profile no longer exists. Create it again.");
+          setInstallTarget("addon");
+          chooseTab("install");
+          return;
+        }
         return saveConfigToServer(password, passwordConfirm, true);
       }
       if (!res.ok || !data.configId) {
@@ -895,6 +895,7 @@ export function SetupWorkspace(props: {
         return;
       }
       setPasswordDialogOpen(false);
+      setJustCreated(!existingConfigId);
       if (data.configId !== configId?.trim()) createdHereConfigId.current = data.configId;
       setConfigId(data.configId);
       setConfigExists(true);
@@ -958,11 +959,121 @@ export function SetupWorkspace(props: {
     }
   }
 
+  const creatingHere = isNewProfile && installTarget === "addon";
+  const barAction: SetupBarAction = !isNewProfile
+    ? { kind: "save", onClick: handleSaveClick }
+    : tab === "style"
+      ? { kind: "next", label: "Next: Catalogs", onClick: () => chooseTab("catalogs") }
+      : tab === "catalogs"
+        ? { kind: "next", label: "Next: Install", onClick: () => chooseTab("install") }
+        : creatingHere
+          ? { kind: "create", formId: CREATE_PROFILE_FORM_ID }
+          : null;
+  const barLockReason = isNewProfile && !(tab === "install" && creatingHere) ? null : lockReason;
+
+  function goToKeys() {
+    setInstallTarget("addon");
+    chooseTab("install");
+  }
+
+  const previewStage = (
+          <SetupPreviewSidebar
+            hasPreviewCredential={hasPreviewCredential}
+            imdbPreview={imdbPreview}
+            liveError={
+              !props.hasServerTmdb && secretInput.trim() ? secretCheck.error : null
+            }
+            livePreviewSrc={livePreviewSrc}
+            liveTitles={previewSrcsReady ? previewTitles : []}
+            previewForImdb={previewForImdb}
+            onImdbChange={setImdbPreview}
+            landscape={overlay.posterShape === "landscape"}
+            hiddenOnPhones={tab !== "style"}
+            tmdbKey={browserTmdbKey}
+            canUndo={canUndo}
+            onUndo={undo}
+            onTintChange={setTintSrc}
+            pointedPart={tab === "style" ? pointedPart : null}
+            onEditPart={
+              tab === "style"
+                ? (part) => {
+                    setOpenPosterPart(part);
+                    requestAnimationFrame(() => revealPosterPart(part));
+                  }
+                : null
+            }
+            onShapeChange={(posterShape) => changeOverlay((o) => ({ ...o, posterShape }))}
+            shape={overlay.posterShape}
+            overlayQueryString={previewOverlayQuery}
+            showcaseQueryString={showcaseQueryString}
+          />
+  );
+
+  const installPanel = (
+    <SetupInstallPanel
+      createBlocked={lockReason != null}
+      createError={passwordDialogError ?? configError}
+      installUrl={installUrl}
+      isNew={isNewProfile}
+      justCreated={justCreated}
+      newUrlBlockedReason={
+        !configHasPassword ? "Set a password first" : saveStatus === "saved" ? null : "Save your changes first"
+      }
+      onCreatedSeen={markCreatedSeen}
+      keysPanel={
+        <SetupApiKeysPanel
+          keys={{
+            tmdb: {
+              browserValue: secretInput,
+              hasServer: props.hasServerTmdb,
+              hasProfile: hasProfileTmdb,
+            },
+            mdblist: {
+              browserValue: mdblistInput,
+              hasServer: props.hasServerMdblist,
+              hasProfile: hasProfileMdblist,
+            },
+            fanart: { browserValue: fanartInput, hasServer: props.hasServerFanart, hasProfile: hasProfileFanart },
+            tvdb: {
+              browserValue: tvdbInput,
+              hasServer: props.hasServerTvdb,
+              hasProfile: hasProfileTvdb,
+              browserOnly: tvdbStaysInBrowser,
+            },
+          }}
+          mdblistRequired={needsMdblist}
+          onUseTmdbOnly={lookNeedsMissingMdblist ? () => changeOverlay(withoutMdblistParts) : null}
+          onOptionalOpenChange={setOptionalKeysOpen}
+          onRemove={removeKey}
+          onSave={saveBrowserKey}
+          optionalOpen={optionalKeysOpen}
+        />
+      }
+      landscapePattern={patterns?.landscapePattern ?? null}
+      onCreate={(password, passwordConfirm) => {
+        void saveConfigToServer(password, passwordConfirm);
+      }}
+      onDeleteProfile={configExists && configHasPassword ? deleteProfile : undefined}
+      onNewInstallUrl={configExists && configHasPassword && saveStatus === "saved" ? rotateInstallUrl : undefined}
+      onSetPasswordToDelete={configExists && !configHasPassword ? setPasswordToDelete : undefined}
+      onTargetChange={setInstallTarget}
+      posterPattern={patterns?.posterPattern ?? null}
+      saving={configSaving}
+      target={installTarget}
+      username={NEW_PROFILE_USERNAME}
+    />
+  );
+
   return (
-    <div className="polis-configure-page mx-auto max-w-5xl px-4 pt-8 sm:px-6">
+    <div className="polis-configure-page">
+      {tintSrc ? (
+        <div aria-hidden className="polis-canvas">
+          <img alt="" src={tintSrc} />
+        </div>
+      ) : null}
+      <div className="mx-auto max-w-[76rem] px-4 pb-24 pt-5 sm:px-6 lg:pb-10 lg:pt-3">
       <SetupPasswordDialog
         error={passwordDialogError}
-        isNewProfile={!configId}
         onClose={() => {
           if (!configSaving) setPasswordDialogOpen(false);
         }}
@@ -973,41 +1084,54 @@ export function SetupWorkspace(props: {
         saving={configSaving}
         username={configId ?? NEW_PROFILE_USERNAME}
       />
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight text-white">
-          {props.pageTitle ?? "Setup"}
-        </h1>
-        <p className="mt-1 text-sm text-zinc-400">
-          {props.pageHint ?? "Tune posters, then copy install links."}
-        </p>
-      </header>
+      <h1 className="sr-only">{props.fixedConfigId ? "Edit your POLIS profile" : "Set up POLIS"}</h1>
 
       {!origin ? (
-        <p className="mb-6 rounded-lg border border-amber-900/40 bg-amber-950/25 px-4 py-3 text-sm text-amber-100/90">
+        <p className="mb-6 text-sm text-amber-200">
           Set <code className="font-mono text-xs">POLIS_PUBLIC_URL</code> for public install links.
         </p>
       ) : null}
 
-      <SetupTabs active={activeTab} onChange={chooseTab} statuses={tabStatuses} />
+      <div className="polis-setup-header">
+        <SetupTabs active={activeTab} onChange={chooseTab} statuses={tabStatuses} />
+      {barAction || configError ? (
+      <SetupSaveBar
+        action={barAction}
+        error={creatingHere && tab === "install" ? null : configError}
+        lockAction={
+          configLoadFailed
+            ? { label: "Retry", onClick: () => setConfigLoadAttempt((n) => n + 1) }
+            : keysMissingReason
+              ? tab === "install" && installTarget === "addon"
+                ? null
+                : { label: "Go to API keys", onClick: goToKeys }
+              : catalogsMissingReason && tab !== "catalogs"
+                ? { label: "Go to catalogs", onClick: () => chooseTab("catalogs") }
+                : null
+        }
+        lockReason={barLockReason}
+        status={saveStatus}
+      />
+      ) : null}
+      </div>
 
       {activeTab === null ? <div aria-busy="true" className="min-h-[60vh]" /> : null}
 
-      {activeTab === "style" && overlayKeysMessage ? (
-        <KeysRequiredNotice
-          message={overlayKeysMessage}
-          onGoToKeys={() => setTab("keys")}
-          onUseTmdbOnly={lookNeedsMissingMdblist ? () => changeOverlay(withoutMdblistParts) : undefined}
-        />
-      ) : null}
-
-      {activeTab === "style" && artworkNotice ? (
-        <KeysRequiredNotice message={artworkNotice} onGoToKeys={() => setTab("keys")} />
-      ) : null}
-
-      {activeTab === "style" ? (
-        <>
-          <div className="flex flex-col gap-8 lg:flex-row lg:items-start">
+      {activeTab === "style" || activeTab === "install" ? (
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-16">
+          {previewStage}
           <div className="min-w-0 flex-1">
+            {activeTab === "style" ? (
+              <>
+                {artworkNotice ? (
+                  <ArtworkNotice
+                    message={artworkNotice}
+                    onGoToKeys={() => {
+                      setOptionalKeysOpen(true);
+                      goToKeys();
+                    }}
+                  />
+                ) : null}
           <SetupLooks
             initialLookCode={overlaySettled ? lookCodeParam : null}
             onChange={changeOverlay}
@@ -1016,7 +1140,6 @@ export function SetupWorkspace(props: {
             resetDisabled={overlayStyleMatchesDefaults(overlay)}
             origin={origin}
             overlay={overlay}
-            previewOverlay={debouncedOverlay}
           />
           <SetupOverlayPanel
             artworkControls={
@@ -1097,62 +1220,18 @@ export function SetupWorkspace(props: {
               </div>
             }
             onOpenPartChange={setOpenPosterPart}
+            onPointPart={setPointedPart}
             openPart={openPosterPart}
             overlay={overlay}
             setOverlay={changeOverlay}
           />
           <SetupCustomBadgesPanel badges={customBadges} onChange={setCustomBadges} />
+              </>
+            ) : (
+              installPanel
+            )}
           </div>
-          <SetupPreviewSidebar
-            hasPreviewCredential={hasPreviewCredential}
-            idOk={idOk}
-            imdbPreview={imdbPreview}
-            liveError={
-              !props.hasServerTmdb && secretInput.trim() ? secretCheck.error : null
-            }
-            livePreviewSrc={livePreviewSrc}
-            liveTitles={previewSrcsReady ? previewTitles : []}
-            previewForImdb={previewForImdb}
-            onImdbChange={setImdbPreview}
-            landscape={overlay.posterShape === "landscape"}
-            onEditPart={(part) => {
-              setOpenPosterPart(part);
-              requestAnimationFrame(() => revealPosterPart(part));
-            }}
-            onShapeChange={(posterShape) => changeOverlay((o) => ({ ...o, posterShape }))}
-            shape={overlay.posterShape}
-            overlayQueryString={previewOverlayQuery}
-            showcaseQueryString={showcaseQueryString}
-          />
         </div>
-        </>
-      ) : null}
-
-      {activeTab === "keys" ? (
-        <SetupApiKeysPanel
-          keys={{
-            tmdb: {
-              browserValue: secretInput,
-              hasServer: props.hasServerTmdb,
-              hasProfile: hasProfileTmdb,
-            },
-            mdblist: {
-              browserValue: mdblistInput,
-              hasServer: props.hasServerMdblist,
-              hasProfile: hasProfileMdblist,
-            },
-            fanart: { browserValue: fanartInput, hasServer: props.hasServerFanart, hasProfile: hasProfileFanart },
-            tvdb: {
-              browserValue: tvdbInput,
-              hasServer: props.hasServerTvdb,
-              hasProfile: hasProfileTvdb,
-              browserOnly: tvdbStaysInBrowser,
-            },
-          }}
-          mdblistRequired={needsMdblist}
-          onRemove={removeKey}
-          onSave={saveBrowserKey}
-        />
       ) : null}
 
       {activeTab === "catalogs" ? (
@@ -1160,40 +1239,17 @@ export function SetupWorkspace(props: {
           defaultCount={defaultCatalogSelection.length}
           isDefaultSelection={isDefaultCatalogSelection}
           hasMdblist={hasCatalogMdblist}
-          hasTmdb={hasCatalogTmdb}
           mdblistApiKey={browserArtworkKeys.mdblistApiKey}
+          tmdbKey={browserTmdbKey}
           onApplyDefaults={applyDefaultCatalogs}
-          onGoToKeys={() => setTab("keys")}
+          onGoToKeys={goToKeys}
           onChange={setCatalogSelection}
           selected={selectedCatalogs}
         />
       ) : null}
 
-      <SetupSaveBar
-        error={configError}
-        installUrl={installUrl}
-        lockAction={
-          configLoadFailed
-            ? { label: "Retry", onClick: () => setConfigLoadAttempt((n) => n + 1) }
-            : keysMissingReason
-            ? tab === "keys"
-              ? null
-              : { label: "Go to API keys", onClick: () => setTab("keys") }
-            : catalogsMissingReason && tab !== "catalogs"
-              ? { label: "Go to catalogs", onClick: () => setTab("catalogs") }
-              : null
-        }
-        lockReason={lockReason}
-        onSave={handleSaveClick}
-        onNewInstallUrl={configExists && configHasPassword && saveStatus === "saved" ? rotateInstallUrl : undefined}
-        onDeleteProfile={configExists && configHasPassword ? deleteProfile : undefined}
-        onSetPasswordToDelete={configExists && !configHasPassword ? setPasswordToDelete : undefined}
-        landscapePattern={patterns?.landscapePattern ?? null}
-        posterPattern={patterns?.posterPattern ?? null}
-        saveLabel={configId ? "Save" : "Create profile"}
-        saving={configSaving}
-        status={saveStatus}
-      />
+      </div>
+
     </div>
   );
 }
@@ -1212,24 +1268,13 @@ function withoutMdblistParts(overlay: PosterOverlayQuery): PosterOverlayQuery {
   };
 }
 
-function KeysRequiredNotice(props: {
-  message: string;
-  onGoToKeys: () => void;
-  onUseTmdbOnly?: () => void;
-}) {
+function ArtworkNotice(props: { message: string; onGoToKeys: () => void }) {
   return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3">
-      <p className="min-w-0 flex-1 text-sm text-amber-100/95">{props.message}</p>
-      <div className="flex flex-wrap gap-2">
-        {props.onUseTmdbOnly ? (
-          <button className="polis-btn-secondary" onClick={props.onUseTmdbOnly} type="button">
-            Use TMDB only
-          </button>
-        ) : null}
-        <button className="polis-btn-secondary" onClick={props.onGoToKeys} type="button">
-          Go to API keys
-        </button>
-      </div>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3">
+      <p className="min-w-0 flex-1 basis-64 text-sm text-amber-200">{props.message}</p>
+      <button className="polis-link-btn pointer-coarse:min-h-11" onClick={props.onGoToKeys} type="button">
+        Go to API keys
+      </button>
     </div>
   );
 }

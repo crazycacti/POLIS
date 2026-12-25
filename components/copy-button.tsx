@@ -17,10 +17,12 @@ export function CopyButton({
   text,
   className,
   label,
+  name,
 }: {
   text: string;
   className?: string;
   label?: string;
+  name?: string;
 }) {
   const [state, setState] = useState<CopyState>("idle");
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -40,6 +42,7 @@ export function CopyButton({
 
   return (
     <button
+      aria-label={state === "idle" ? name : undefined}
       className={`polis-btn-secondary shrink-0 gap-1.5 ${className ?? ""}`}
       onClick={async () => {
         try {

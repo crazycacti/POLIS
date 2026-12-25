@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 
 import { PolisSwitch } from "@/components/setup/polis-switch";
 import { SetupMenu } from "@/components/setup/setup-menu";
+import { SetupSegmented } from "@/components/setup/setup-ui";
+import { useCatalogArt } from "@/components/setup/use-catalog-art";
 import {
   MDBLIST_WATCHLIST_PRESETS,
   TMDB_CATALOG_PRESETS,
@@ -36,11 +38,11 @@ type PendingFocus =
   | { action: "up" | "down" | "rename" | "edge"; key: string }
   | { action: "remove"; index: number };
 
-const SOURCE_LABELS: Record<CatalogSource, string> = {
-  tmdb: "TMDB",
-  watchlist: "Watchlist",
-  lists: "MDBList lists",
-};
+const CATALOG_SOURCES: { value: CatalogSource; label: string }[] = [
+  { value: "tmdb", label: "TMDB" },
+  { value: "watchlist", label: "Watchlist" },
+  { value: "lists", label: "Lists" },
+];
 
 function typeLabel(type: PolisCatalogDefinition["type"]): string {
   return type === "movie" ? "movies" : "series";
@@ -53,28 +55,34 @@ function providerLabel(def: PolisCatalogDefinition): string {
 
 function CatalogCheckRow(props: {
   label: string;
-  detail?: string;
+  details?: string[];
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
     <label
-      className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 transition-colors ${
+      className={`flex min-h-11 items-center -mx-2 gap-3 rounded-lg px-2 py-2 transition-colors ${
         props.disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:bg-white/5"
       }`}
     >
       <input
         checked={props.checked}
-        className="polis-focus h-4.5 w-4.5 shrink-0 cursor-[inherit] rounded accent-cyan-400"
+        className="polis-checkbox"
         disabled={props.disabled}
         onChange={(e) => props.onChange(e.target.checked)}
         type="checkbox"
       />
       <span className="min-w-0">
         <span className="block truncate text-sm text-zinc-200">{props.label}</span>
-        {props.detail ? (
-          <span className="block truncate text-xs text-zinc-400">{props.detail}</span>
+        {props.details?.length ? (
+          <span className="flex gap-3 text-xs text-zinc-400">
+            {props.details.map((detail) => (
+              <span className="truncate" key={detail}>
+                {detail}
+              </span>
+            ))}
+          </span>
         ) : null}
       </span>
     </label>
@@ -88,18 +96,12 @@ export function SetupCatalogsPanel(props: {
   onGoToKeys: () => void;
   defaultCount: number;
   isDefaultSelection: boolean;
-  hasTmdb: boolean;
   hasMdblist: boolean;
   mdblistApiKey: string | null;
+  tmdbKey: string | null;
 }) {
-  const sources = useMemo(() => {
-    const out: CatalogSource[] = [];
-    if (props.hasTmdb) out.push("tmdb");
-    out.push("watchlist", "lists");
-    return out;
-  }, [props.hasTmdb]);
-  const [sourceChoice, setSourceChoice] = useState<CatalogSource | null>(null);
-  const source = sourceChoice && sources.includes(sourceChoice) ? sourceChoice : sources[0];
+  const catalogArt = useCatalogArt(props.tmdbKey);
+  const [source, setSource] = useState<CatalogSource>("tmdb");
   const [username, setUsername] = useState("");
   const [search, setSearch] = useState("");
   const [remoteLists, setRemoteLists] = useState<MdblistListSummary[]>([]);
@@ -266,17 +268,6 @@ export function SetupCatalogsPanel(props: {
     if (username.trim() && !discovering) void discover("user");
   }
 
-  if (!props.hasTmdb && !props.hasMdblist) {
-    return (
-      <div className="flex flex-wrap items-center gap-3 py-6">
-        <p className="text-sm text-zinc-400">Add a TMDB or MDBList key to browse catalogs.</p>
-        <button className="polis-btn-secondary" onClick={props.onGoToKeys} type="button">
-          Go to API keys
-        </button>
-      </div>
-    );
-  }
-
   const presetRows = (defs: PolisCatalogDefinition[], label: (def: PolisCatalogDefinition) => string) =>
     defs.map((def) => {
       const checked = selectedKeys.has(catalogDefinitionKey(def));
@@ -316,7 +307,7 @@ export function SetupCatalogsPanel(props: {
         </div>
 
         {props.selected.length === 0 ? (
-          <div className="flex flex-wrap items-center gap-3 border-t border-white/5 pt-4">
+          <div className="flex flex-wrap items-center gap-3">
             <p className="text-sm text-zinc-400">No catalogs yet.</p>
             {props.defaultCount > 0 ? (
               <button className="polis-btn-secondary" onClick={props.onApplyDefaults} type="button">
@@ -327,17 +318,22 @@ export function SetupCatalogsPanel(props: {
         ) : (
           <>
           <p aria-hidden className="flex justify-end pb-1 text-xs text-zinc-400">
-            <span className="mr-[calc(2.25rem+0.25rem)] w-12 text-center pointer-coarse:mr-[calc(2.75rem+0.25rem)] sm:mr-[calc(9rem+0.25rem)] sm:pointer-coarse:mr-[calc(11rem+0.25rem)]">Home</span>
+            <span className="w-12 text-right">Home</span>
           </p>
-          <ol className="polis-catalog-selected-list divide-y divide-white/5 border-y border-white/5">
+          <ol className="polis-catalog-selected-list">
             {props.selected.map((c, index) => {
               const key = catalogDefinitionKey(c);
               const name = displayName(c);
               return (
-                <li className="flex items-center gap-2 py-2" data-catalog-key={key} key={key}>
-                  <span className="w-6 shrink-0 text-right font-mono text-xs text-zinc-500" aria-hidden>
+                <li className="group -mx-3 flex items-center gap-2 rounded-xl px-3 py-2 transition-colors hover:bg-white/5" data-catalog-key={key} key={key}>
+                  <span className="w-5 shrink-0 text-sm tabular-nums text-zinc-400" aria-hidden>
                     {index + 1}
                   </span>
+                  {catalogArt ? (
+                    <span className="h-12 w-8 shrink-0 overflow-hidden rounded bg-white/8">
+                      {catalogArt[key] ? <img alt="" className="h-full w-full object-cover" src={catalogArt[key]} /> : null}
+                    </span>
+                  ) : null}
                   <span className="min-w-0 flex-1 pl-1">
                     {renamingKey === key ? (
                       <input
@@ -375,18 +371,52 @@ export function SetupCatalogsPanel(props: {
                         Needs your MDBList key
                       </span>
                     ) : (
-                      <span className="block truncate text-xs text-zinc-400">
-                        {`${providerLabel(c)}, ${typeLabel(c.type)}`}
+                      <span className="flex gap-3 text-xs text-zinc-400">
+                        <span className="truncate">{providerLabel(c)}</span>
+                        <span className="shrink-0">{c.type === "movie" ? "Movies" : "Series"}</span>
                       </span>
                     )}
                   </span>
                   <span className="flex shrink-0 items-center">
-                    <span className="mr-1 flex w-12 justify-center">
-                      <PolisSwitch
-                        aria-label={`Show ${name} on Home`}
-                        checked={c.home !== false}
-                        onChange={(home) => props.onChange(updateCatalogSelection(props.selected, key, { home }))}
-                      />
+                    <span className="flex transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100">
+                    <button
+                      aria-label={`Move ${name} up`}
+                      className="polis-icon-btn hidden pointer-coarse:h-11 pointer-coarse:w-11 sm:inline-flex"
+                      data-catalog-move="up"
+                      disabled={index === 0}
+                      onClick={() => {
+                        pendingFocus.current = { action: "up", key };
+                        props.onChange(moveCatalogSelection(props.selected, key, "up"));
+                      }}
+                      type="button"
+                    >
+                      <ChevronUp aria-hidden className="h-4 w-4" />
+                    </button>
+                    <button
+                      aria-label={`Move ${name} down`}
+                      className="polis-icon-btn hidden pointer-coarse:h-11 pointer-coarse:w-11 sm:inline-flex"
+                      data-catalog-move="down"
+                      disabled={index === props.selected.length - 1}
+                      onClick={() => {
+                        pendingFocus.current = { action: "down", key };
+                        props.onChange(moveCatalogSelection(props.selected, key, "down"));
+                      }}
+                      type="button"
+                    >
+                      <ChevronDown aria-hidden className="h-4 w-4" />
+                    </button>
+                    <button
+                      aria-label={`Remove ${name}`}
+                      className="polis-icon-btn hidden pointer-coarse:h-11 pointer-coarse:w-11 sm:inline-flex"
+                      data-catalog-remove
+                      onClick={() => {
+                        pendingFocus.current = { action: "remove", index };
+                        props.onChange(removeCatalogSelection(props.selected, key));
+                      }}
+                      type="button"
+                    >
+                      <X aria-hidden className="h-4 w-4" />
+                    </button>
                     </span>
                     <SetupMenu
                       icon={MoreHorizontal}
@@ -436,44 +466,13 @@ export function SetupCatalogsPanel(props: {
                       ]}
                       label={`More for ${name}`}
                     />
-                    <button
-                      aria-label={`Move ${name} up`}
-                      className="polis-icon-btn hidden pointer-coarse:h-11 pointer-coarse:w-11 sm:inline-flex"
-                      data-catalog-move="up"
-                      disabled={index === 0}
-                      onClick={() => {
-                        pendingFocus.current = { action: "up", key };
-                        props.onChange(moveCatalogSelection(props.selected, key, "up"));
-                      }}
-                      type="button"
-                    >
-                      <ChevronUp aria-hidden className="h-4 w-4" />
-                    </button>
-                    <button
-                      aria-label={`Move ${name} down`}
-                      className="polis-icon-btn hidden pointer-coarse:h-11 pointer-coarse:w-11 sm:inline-flex"
-                      data-catalog-move="down"
-                      disabled={index === props.selected.length - 1}
-                      onClick={() => {
-                        pendingFocus.current = { action: "down", key };
-                        props.onChange(moveCatalogSelection(props.selected, key, "down"));
-                      }}
-                      type="button"
-                    >
-                      <ChevronDown aria-hidden className="h-4 w-4" />
-                    </button>
-                    <button
-                      aria-label={`Remove ${name}`}
-                      className="polis-icon-btn hidden pointer-coarse:h-11 pointer-coarse:w-11 sm:inline-flex"
-                      data-catalog-remove
-                      onClick={() => {
-                        pendingFocus.current = { action: "remove", index };
-                        props.onChange(removeCatalogSelection(props.selected, key));
-                      }}
-                      type="button"
-                    >
-                      <X aria-hidden className="h-4 w-4" />
-                    </button>
+                    <span className="ml-1 flex w-12 justify-end">
+                      <PolisSwitch
+                        aria-label={`Show ${name} on Home`}
+                        checked={c.home !== false}
+                        onChange={(home) => props.onChange(updateCatalogSelection(props.selected, key, { home }))}
+                      />
+                    </span>
                   </span>
                 </li>
               );
@@ -490,18 +489,8 @@ export function SetupCatalogsPanel(props: {
           </h2>
         </div>
 
-        <div aria-label="Source" className="mb-4 flex flex-wrap gap-2" role="group">
-          {sources.map((id) => (
-            <button
-              aria-pressed={source === id}
-              className={`polis-tab ${source === id ? "polis-tab-active" : ""}`}
-              key={id}
-              onClick={() => setSourceChoice(id)}
-              type="button"
-            >
-              {SOURCE_LABELS[id]}
-            </button>
-          ))}
+        <div className="mb-4">
+          <SetupSegmented label="Source" onChange={setSource} options={CATALOG_SOURCES} value={source} />
         </div>
 
         {atLimit ? (
@@ -516,7 +505,9 @@ export function SetupCatalogsPanel(props: {
 
         {source !== "tmdb" && !props.hasMdblist ? (
           <div className="flex flex-wrap items-center gap-3 py-2">
-            <p className="text-sm text-zinc-400">Add your MDBList key to use lists.</p>
+            <p className="text-sm text-zinc-400">
+              {source === "watchlist" ? "Add your MDBList key to use your watchlist." : "Add your MDBList key to use lists."}
+            </p>
             <button className="polis-btn-secondary" onClick={props.onGoToKeys} type="button">
               Go to API keys
             </button>
@@ -548,7 +539,7 @@ export function SetupCatalogsPanel(props: {
                 disabled={Boolean(discovering) || !search.trim()}
                 type="submit"
               >
-                {discovering === "search" ? "Searching…" : "Search"}
+                {discovering === "search" ? "Searching" : "Search"}
               </button>
             </form>
             <div className="flex flex-wrap gap-2">
@@ -558,7 +549,7 @@ export function SetupCatalogsPanel(props: {
                 onClick={() => void discover("top")}
                 type="button"
               >
-                {discovering === "top" ? "Loading…" : "Popular"}
+                {discovering === "top" ? "Loading" : "Popular"}
               </button>
               <button
                 className="polis-btn-secondary shrink-0"
@@ -566,7 +557,7 @@ export function SetupCatalogsPanel(props: {
                 onClick={() => void discover("mine")}
                 type="button"
               >
-                {discovering === "mine" ? "Loading…" : "My lists"}
+                {discovering === "mine" ? "Loading" : "My lists"}
               </button>
               <form className="flex min-w-0 flex-1 basis-56 gap-2" onSubmit={submitUsername}>
                 <label className="sr-only" htmlFor="catalogs-list-username">
@@ -587,7 +578,7 @@ export function SetupCatalogsPanel(props: {
                   disabled={Boolean(discovering) || !username.trim()}
                   type="submit"
                 >
-                  {discovering === "user" ? "Loading…" : "Load lists"}
+                  {discovering === "user" ? "Loading" : "Load lists"}
                 </button>
               </form>
             </div>
@@ -596,7 +587,7 @@ export function SetupCatalogsPanel(props: {
               <div aria-label="Popular authors" className="flex flex-wrap gap-2" role="group">
                 {popularAuthors.map((author) => (
                   <button
-                    className="polis-focus min-h-9 rounded-full border border-white/15 px-3 text-sm text-zinc-300 hover:border-white/30 hover:text-white pointer-coarse:min-h-11"
+                    className="polis-focus min-h-9 rounded-full bg-white/8 px-3 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white pointer-coarse:min-h-11"
                     disabled={Boolean(discovering)}
                     key={author.username}
                     onClick={() => showAuthor(author.username)}
@@ -623,17 +614,15 @@ export function SetupCatalogsPanel(props: {
                   const defs = mdblistListToCatalogDefinitions(list);
                   const checked = defs.every((d) => selectedKeys.has(catalogDefinitionKey(d)));
                   const missing = defs.filter((d) => !selectedKeys.has(catalogDefinitionKey(d)));
-                  const detail = [
+                  const details = [
                     list.username ? `@${list.username}` : null,
                     list.items != null ? `${list.items} ${list.items === 1 ? "title" : "titles"}` : `#${list.id}`,
-                  ]
-                    .filter(Boolean)
-                    .join(", ");
+                  ].filter((detail): detail is string => detail != null);
                   return (
                     <li key={list.id}>
                       <CatalogCheckRow
                         checked={checked}
-                        detail={detail}
+                        details={details}
                         disabled={!checked && wouldExceedLimit(missing.length)}
                         label={list.name}
                         onChange={(on) => toggleMdblistList(list, on)}

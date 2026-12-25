@@ -15,13 +15,10 @@ import {
   posterPartHeaderId,
   type PosterPart,
 } from "@/components/setup/setup-poster-parts";
-import { SelectionCheck } from "@/components/setup/setup-ui";
+import { SetupSegmentedField } from "@/components/setup/setup-ui";
 import { useDebouncedValue, usePreloadedPosterSrc } from "@/components/setup/use-preloaded-poster-src";
 import {
-  mapLegacyArtworkMovieSource,
   mapLegacyArtworkSource,
-  POSTER_ARTWORK_FALLBACK_UI_OPTIONS,
-  POSTER_ARTWORK_MOVIE_UI_OPTIONS,
   POSTER_ARTWORK_UI_OPTIONS,
 } from "@/lib/artwork-source-ui";
 import type {
@@ -46,7 +43,6 @@ import {
   TEXT_SIZE_PRESETS,
   textSizeFields,
   textSizePresetOf,
-  type TextSizePreset,
 } from "@/lib/poster-text-size";
 import {
   MAX_RATING_BADGE_CHOICES,
@@ -74,8 +70,8 @@ const EPISODE_PART_OPTIONS: { value: EpisodePart; label: string }[] = [
 
 const EPISODE_PREVIEW_PATH = "/preview/episode";
 
-function episodeSummary(overlay: PosterOverlayQuery): string {
-  return EPISODE_STYLE_OPTIONS.find((option) => option.value === overlay.episodeStyle)?.label ?? OFF_SUMMARY;
+function episodeSummary(overlay: PosterOverlayQuery): string | null {
+  return EPISODE_STYLE_OPTIONS.find((option) => option.value === overlay.episodeStyle)?.label ?? null;
 }
 
 const EPISODE_PREVIEW_DEBOUNCE_MS = 400;
@@ -163,6 +159,21 @@ const SCORE_STYLES: { value: PosterLook; label: string }[] = [
 
 const SCORE_SAMPLE = "8.4";
 
+const RATING_BADGE_STYLES: { value: RatingBadgeStyle; label: string }[] = [
+  { value: "text", label: "Text" },
+  { value: "logo", label: "Logo" },
+];
+
+const RATING_BADGE_SCALES: { value: RatingBadgeScale; label: string }[] = [
+  { value: "own", label: "Each site's own" },
+  { value: "ten", label: "Out of 10" },
+];
+
+const RATING_BADGE_POSITIONS: { value: RatingBadgePosition; label: string }[] = [
+  { value: "bottom", label: "Bottom" },
+  { value: "top", label: "Top right" },
+];
+
 const GENRE_MODES: { value: GenreMode; label: string }[] = [
   { value: "first", label: "Main genre" },
   { value: "top3", label: "Up to three" },
@@ -177,16 +188,10 @@ const SHADES: { value: ShadeLevel; label: string }[] = [
 
 const QUALITY_BADGE_LABEL = "4K, HDR and Dolby";
 const AGE_BADGE_LABEL = "Age rating";
-const OFF_SUMMARY = "Off";
-const ON_SUMMARY = "On";
+const NONE_SUMMARY = "None";
 const LABEL_RANGE_MIN = TEXT_SIZE_MIN;
 const LABEL_RANGE_MAX = TEXT_SIZE_MAX;
 const LANDSCAPE_ARTWORK_NOTE = "Landscape uses TMDB backdrops.";
-
-function lowerFirst(label: string): string {
-  const second = label.charAt(1);
-  return second && second === second.toLowerCase() ? label.charAt(0).toLowerCase() + label.slice(1) : label;
-}
 
 function shortSourceLabel(options: { value: string; label: string }[], value: string): string {
   const label = options.find((option) => option.value === value)?.label ?? value;
@@ -194,65 +199,48 @@ function shortSourceLabel(options: { value: string; label: string }[], value: st
 }
 
 function artworkSummary(overlay: PosterOverlayQuery, landscape: boolean): string {
-  if (landscape) return "TMDB backdrops";
-  const artwork = mapLegacyArtworkSource(overlay.artwork);
-  const main = shortSourceLabel(POSTER_ARTWORK_UI_OPTIONS, artwork);
-  const fallback = shortSourceLabel(POSTER_ARTWORK_FALLBACK_UI_OPTIONS, overlay.artworkFallback);
-  if (artwork !== "tvdb") return `${main}, then ${fallback}`;
-  const movie = shortSourceLabel(
-    POSTER_ARTWORK_MOVIE_UI_OPTIONS,
-    mapLegacyArtworkMovieSource(overlay.artworkMovie),
-  );
-  return `${main}, movies from ${movie}, then ${fallback}`;
+  if (landscape) return "TMDB";
+  return shortSourceLabel(POSTER_ARTWORK_UI_OPTIONS, mapLegacyArtworkSource(overlay.artwork));
 }
 
-function logoSourceLabel(logoSources: string): string {
-  return LOGO_SOURCE_ORDERS.find((order) => order.value === logoSources)?.label ?? CUSTOM_LOGO_SOURCE_LABEL;
-}
-
-function logoSummary(overlay: PosterOverlayQuery, landscape: boolean): string {
-  if (!overlay.logoOnPoster) return OFF_SUMMARY;
-  const size = LOGO_SIZES.find((option) => option.value === overlay.logoSize)?.label ?? overlay.logoSize;
-  const parts = [size];
-  if (!landscape) parts.push(lowerFirst(LOGO_CELL_LABELS[overlay.gridCell]));
-  parts.push(lowerFirst(logoSourceLabel(overlay.logoSources)));
-  return parts.join(", ");
+function logoSummary(overlay: PosterOverlayQuery, landscape: boolean): string | null {
+  if (!overlay.logoOnPoster) return null;
+  if (landscape) return LOGO_SIZES.find((option) => option.value === overlay.logoSize)?.label ?? overlay.logoSize;
+  return LOGO_CELL_LABELS[overlay.gridCell];
 }
 
 function badgesSummary(overlay: PosterOverlayQuery): string {
-  const on = [
-    overlay.qualityTags ? QUALITY_BADGE_LABEL : null,
-    overlay.ageRating ? AGE_BADGE_LABEL : null,
-  ].filter((label): label is string => label != null);
-  return on.length > 0 ? on.join(", ") : OFF_SUMMARY;
+  if (overlay.qualityTags && overlay.ageRating) return "Both";
+  if (overlay.qualityTags) return QUALITY_BADGE_LABEL;
+  return overlay.ageRating ? AGE_BADGE_LABEL : NONE_SUMMARY;
 }
 
-function ratingSummary(overlay: PosterOverlayQuery, classic: boolean): string {
-  if (!overlay.rating) return OFF_SUMMARY;
-  const badges = parseRatingBadgeSources(overlay.ratingBadges);
+function ratingSummary(overlay: PosterOverlayQuery): string | null {
+  if (!overlay.rating) return null;
+  const badges = parseRatingBadgeSources(overlay.ratingBadges).slice(0, MAX_RATING_BADGES);
   if (badges.length > 0) {
-    const names = badges
-      .slice(0, MAX_RATING_BADGES)
-      .map((b) => RATING_BADGE_OPTIONS.find((o) => o.value === b)?.label ?? b);
-    const extras = [
-      badges.length > MAX_RATING_BADGES ? `${badges.length - MAX_RATING_BADGES} more as fallback` : null,
-      overlay.ratingBadgeScale === "ten" ? "out of 10" : null,
-      overlay.ratingBadgePosition === "top" ? "top right" : null,
-    ].filter((part): part is string => part != null);
-    return [names.join(", "), ...extras].join(", ");
+    return badges.map((badge) => RATING_BADGE_OPTIONS.find((option) => option.value === badge)?.label ?? badge).join(", ");
   }
-  const source = RATING_SOURCES.find((option) => option.value === overlay.ratingSource)?.label ?? overlay.ratingSource;
-  return `${source}, ${classic ? "star pill" : "circle"}`;
+  return RATING_SOURCES.find((option) => option.value === overlay.ratingSource)?.label ?? overlay.ratingSource;
 }
 
-function genreSummary(overlay: PosterOverlayQuery): string {
-  if (!overlay.genre) return OFF_SUMMARY;
+function ratingDetails(overlay: PosterOverlayQuery): string[] {
+  const badges = parseRatingBadgeSources(overlay.ratingBadges);
+  if (!overlay.rating || badges.length === 0) return [];
+  return [
+    badges.length > MAX_RATING_BADGES ? `${badges.length - MAX_RATING_BADGES} more as fallback` : null,
+    overlay.ratingBadgeScale === "ten" ? "Out of 10" : null,
+    overlay.ratingBadgePosition === "top" ? "Top right" : null,
+  ].filter((part): part is string => part != null);
+}
+
+function genreSummary(overlay: PosterOverlayQuery): string | null {
+  if (!overlay.genre) return null;
   return GENRE_MODES.find((option) => option.value === overlay.genreMode)?.label ?? overlay.genreMode;
 }
 
 function shadeSummary(overlay: PosterOverlayQuery): string {
-  const shade = SHADES.find((option) => option.value === overlay.shade)?.label ?? overlay.shade;
-  return `${shade}, labels ${overlay.pillAlpha}%`;
+  return SHADES.find((option) => option.value === overlay.shade)?.label ?? overlay.shade;
 }
 
 function ChipToggle(props: {
@@ -267,16 +255,14 @@ function ChipToggle(props: {
       aria-label={props.order != null ? `${props.label}, ${props.order}` : undefined}
       aria-pressed={props.pressed}
       disabled={props.disabled}
-      className={`polis-focus min-h-10 rounded-full border px-4 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:min-h-11 ${
-        props.pressed
-          ? "border-cyan-400/80 bg-cyan-500/20 text-white"
-          : "border-white/15 text-zinc-400 hover:border-white/30 hover:text-white"
+      className={`polis-focus min-h-10 rounded-full px-4 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:min-h-11 ${
+        props.pressed ? "bg-white text-black" : "bg-white/8 text-zinc-300 hover:bg-white/15 hover:text-white"
       }`}
       onClick={() => props.onChange(!props.pressed)}
       type="button"
     >
       {props.order != null ? (
-        <span aria-hidden className="mr-1.5 tabular-nums text-cyan-200">
+        <span aria-hidden className="mr-1.5 tabular-nums text-zinc-600">
           {props.order}
         </span>
       ) : null}
@@ -295,64 +281,22 @@ function ScoreStyleSample(props: { look: PosterLook }) {
     );
   }
   return (
-    <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-full border-[3px] border-emerald-400 bg-black/70 text-xs font-semibold text-white">
+    <span aria-hidden className="relative flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-xs font-bold text-white">
+      <svg className="absolute inset-0 -rotate-90 text-emerald-400" viewBox="0 0 36 36">
+        <circle
+          cx="18"
+          cy="18"
+          fill="none"
+          pathLength={100}
+          r="17"
+          stroke="currentColor"
+          strokeDasharray={`${Number(SCORE_SAMPLE) * 10} 100`}
+          strokeLinecap="round"
+          strokeWidth="2"
+        />
+      </svg>
       {SCORE_SAMPLE}
     </span>
-  );
-}
-
-const TEXT_SIZE_FALLBACK_INDEX = 1;
-
-function TextSizePicker(props: { value: TextSizePreset | null; onChange: (preset: TextSizePreset) => void }) {
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const selectedIndex = TEXT_SIZE_PRESETS.findIndex((option) => option.value === props.value);
-  const focusIndex = selectedIndex >= 0 ? selectedIndex : TEXT_SIZE_FALLBACK_INDEX;
-
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const step =
-      event.key === "ArrowRight" || event.key === "ArrowDown"
-        ? 1
-        : event.key === "ArrowLeft" || event.key === "ArrowUp"
-          ? -1
-          : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const next = (focusIndex + step + TEXT_SIZE_PRESETS.length) % TEXT_SIZE_PRESETS.length;
-    const option = TEXT_SIZE_PRESETS[next];
-    if (!option) return;
-    props.onChange(option.value);
-    refs.current[next]?.focus();
-  }
-
-  return (
-    <div
-      aria-label="Text size"
-      className="flex w-full max-w-md rounded-lg bg-zinc-900 p-0.5 sm:col-span-2"
-      onKeyDown={onKeyDown}
-      role="radiogroup"
-    >
-      {TEXT_SIZE_PRESETS.map((option, index) => {
-        const selected = props.value === option.value;
-        return (
-          <button
-            aria-checked={selected}
-            className={`polis-focus min-h-10 flex-1 rounded-md text-sm transition-colors pointer-coarse:min-h-11 ${
-              selected ? "bg-zinc-700 text-white" : "text-zinc-400 hover:text-white"
-            }`}
-            key={option.value}
-            onClick={() => props.onChange(option.value)}
-            ref={(el) => {
-              refs.current[index] = el;
-            }}
-            role="radio"
-            tabIndex={index === focusIndex ? 0 : -1}
-            type="button"
-          >
-            {option.label}
-          </button>
-        );
-      })}
-    </div>
   );
 }
 
@@ -396,10 +340,9 @@ function ScoreStylePicker(props: { value: PosterLook; onChange: (look: PosterLoo
               type="button"
             >
               <span
-                className={`relative flex h-14 w-full items-center justify-center rounded-md bg-zinc-800 ${selected ? "ring-2 ring-cyan-400" : ""}`}
+                className={`relative flex h-14 w-full items-center justify-center rounded-md bg-zinc-800 ${selected ? "ring-2 ring-white" : ""}`}
               >
                 <ScoreStyleSample look={option.value} />
-                {selected ? <SelectionCheck /> : null}
               </span>
               <span className={`text-sm ${selected ? "text-white" : "text-zinc-400 group-hover:text-zinc-200"}`}>
                 {option.label}
@@ -415,28 +358,42 @@ function ScoreStylePicker(props: { value: PosterLook; onChange: (look: PosterLoo
 function PosterPartRow(props: {
   part: PosterPart;
   name: string;
-  summary: string;
+  summary: string | null;
+  details?: string[];
   open: boolean;
   onToggle: () => void;
   enabled?: { checked: boolean; onChange: (checked: boolean) => void };
+  onPoint?: (part: PosterPart | null) => void;
+  startsGroup?: boolean;
   children: ReactNode;
 }) {
   const headerId = posterPartHeaderId(props.part);
   const bodyId = posterPartBodyId(props.part);
   return (
-    <li className="border-b border-white/5 last:border-b-0">
-      <div className="flex items-center gap-3">
+    <li
+      className={props.startsGroup ? "mt-6" : ""}
+      onPointerEnter={() => props.onPoint?.(props.part)}
+      onPointerLeave={() => props.onPoint?.(null)}
+    >
+      <div className="-mx-3 flex items-center gap-3 rounded-xl px-3 transition-colors hover:bg-white/5">
         <button
           aria-controls={bodyId}
           aria-expanded={props.open}
-          className="polis-focus flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-md py-2 text-left"
+          className="polis-focus -ml-3 flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-left sm:gap-0"
           id={headerId}
           onClick={props.onToggle}
           type="button"
         >
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm text-white">{props.name}</span>
-            <span className="block truncate text-sm text-zinc-400">{props.summary}</span>
+          <span className="min-w-0 flex-1 text-base text-white sm:w-44 sm:flex-none sm:text-sm">{props.name}</span>
+          <span className="max-w-[55%] text-right text-sm text-zinc-400 sm:min-w-0 sm:max-w-none sm:pr-2 sm:text-left sm:empty:pr-0">
+            {props.summary ? <span className="block truncate">{props.summary}</span> : null}
+            {props.details && props.details.length > 0 ? (
+              <span className="mt-0.5 flex flex-wrap justify-end gap-x-3 text-xs sm:justify-start">
+                {props.details.map((detail) => (
+                  <span key={detail}>{detail}</span>
+                ))}
+              </span>
+            ) : null}
           </span>
           <ChevronDown
             aria-hidden
@@ -455,7 +412,7 @@ function PosterPartRow(props: {
       </div>
       <div
         aria-labelledby={headerId}
-        className="grid gap-4 pb-5 pt-1 sm:grid-cols-2"
+        className="grid gap-5 pb-6 pt-2 sm:grid-cols-2 sm:pl-44"
         hidden={!props.open}
         id={bodyId}
         role="region"
@@ -472,6 +429,7 @@ export function SetupOverlayPanel(props: {
   artworkControls: ReactNode;
   openPart: PosterPart | null;
   onOpenPartChange: (part: PosterPart | null) => void;
+  onPointPart: (part: PosterPart | null) => void;
 }) {
   const { overlay, setOverlay, openPart, onOpenPartChange } = props;
   const landscape = overlay.posterShape === "landscape";
@@ -481,33 +439,16 @@ export function SetupOverlayPanel(props: {
   const sizePreset = textSizePresetOf(overlay);
 
   return (
-    <ul aria-label="Poster parts" className="mb-10">
-      <PosterPartRow
-        name="Text size"
-        onToggle={toggle("size")}
-        open={openPart === "size"}
-        part="size"
-        summary={TEXT_SIZE_PRESETS.find((option) => option.value === sizePreset)?.label ?? "Custom"}
-      >
-        <TextSizePicker
+    <ul aria-label="Poster parts" className="mb-8">
+      <li className="mb-4">
+        <SetupSegmentedField
+          asRow
+          label="Text size"
           onChange={(preset) => setOverlay((o) => ({ ...o, ...textSizeFields(preset) }))}
+          options={TEXT_SIZE_PRESETS}
           value={sizePreset}
         />
-      </PosterPartRow>
-
-      <PosterPartRow
-        name="Artwork"
-        onToggle={toggle("artwork")}
-        open={openPart === "artwork"}
-        part="artwork"
-        summary={artworkSummary(overlay, landscape)}
-      >
-        {landscape ? (
-          <p className="text-sm text-zinc-400 sm:col-span-2">{LANDSCAPE_ARTWORK_NOTE}</p>
-        ) : (
-          <div className="sm:col-span-2">{props.artworkControls}</div>
-        )}
-      </PosterPartRow>
+      </li>
 
       <PosterPartRow
         enabled={{
@@ -518,6 +459,7 @@ export function SetupOverlayPanel(props: {
         onToggle={toggle("logo")}
         open={openPart === "logo"}
         part="logo"
+        onPoint={props.onPointPart}
         summary={logoSummary(overlay, landscape)}
       >
         {landscape ? null : (
@@ -527,19 +469,12 @@ export function SetupOverlayPanel(props: {
           />
         )}
         <div className="grid content-start gap-4">
-          <SetupOverlayField label="Size">
-            <select
-              className="polis-select w-full"
-              onChange={(e) => setOverlay((o) => ({ ...o, logoSize: e.target.value as LogoSize }))}
-              value={overlay.logoSize}
-            >
-              {LOGO_SIZES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </SetupOverlayField>
+          <SetupSegmentedField
+            label="Size"
+            onChange={(logoSize) => setOverlay((o) => ({ ...o, logoSize }))}
+            options={LOGO_SIZES}
+            value={overlay.logoSize}
+          />
           <SetupOverlayField label="Logo source">
             <select
               className="polis-select w-full"
@@ -564,14 +499,15 @@ export function SetupOverlayPanel(props: {
           checked: overlay.trendTags,
           onChange: (trendTags) => setOverlay((o) => ({ ...o, trendTags })),
         }}
-        name="Trend tag"
+        name="Trend label"
         onToggle={toggle("trend")}
         open={openPart === "trend"}
         part="trend"
-        summary={overlay.trendTags ? ON_SUMMARY : OFF_SUMMARY}
+        onPoint={props.onPointPart}
+        summary={overlay.trendTags ? `Size ${overlay.trendFontSize}` : null}
       >
         <SetupOverlayRange
-          label="Font size"
+          label="Size"
           max={LABEL_RANGE_MAX}
           min={LABEL_RANGE_MIN}
           onChange={(trendFontSize) => setOverlay((o) => ({ ...o, trendFontSize }))}
@@ -584,6 +520,7 @@ export function SetupOverlayPanel(props: {
         onToggle={toggle("badges")}
         open={openPart === "badges"}
         part="badges"
+        onPoint={props.onPointPart}
         summary={badgesSummary(overlay)}
       >
         <div aria-label="Quality and age" className="flex flex-wrap gap-2 sm:col-span-2" role="group">
@@ -618,11 +555,13 @@ export function SetupOverlayPanel(props: {
         onToggle={toggle("rating")}
         open={openPart === "rating"}
         part="rating"
-        summary={ratingSummary(overlay, classic)}
+        onPoint={props.onPointPart}
+        details={ratingDetails(overlay)}
+        summary={ratingSummary(overlay)}
       >
         <div aria-labelledby="rating-sites-label" className="sm:col-span-2" role="group">
           <span className="mb-1.5 block text-sm text-zinc-300" id="rating-sites-label">
-            Rating sites
+            Separate site scores
           </span>
           <div className="flex flex-wrap gap-2">
             {RATING_BADGE_OPTIONS.map((option) => {
@@ -644,42 +583,28 @@ export function SetupOverlayPanel(props: {
           </div>
         </div>
         {badgeMode ? (
-          <SetupOverlayField label="Badge style">
-            <select
-              className="polis-select w-full"
-              onChange={(e) => setOverlay((o) => ({ ...o, ratingBadgeStyle: e.target.value as RatingBadgeStyle }))}
-              value={overlay.ratingBadgeStyle}
-            >
-              <option value="text">Text</option>
-              <option value="logo">Logo</option>
-            </select>
-          </SetupOverlayField>
+          <SetupSegmentedField
+            label="Badge style"
+            onChange={(ratingBadgeStyle) => setOverlay((o) => ({ ...o, ratingBadgeStyle }))}
+            options={RATING_BADGE_STYLES}
+            value={overlay.ratingBadgeStyle}
+          />
         ) : null}
         {badgeMode ? (
-          <SetupOverlayField label="Scale">
-            <select
-              className="polis-select w-full"
-              onChange={(e) => setOverlay((o) => ({ ...o, ratingBadgeScale: e.target.value as RatingBadgeScale }))}
-              value={overlay.ratingBadgeScale}
-            >
-              <option value="own">Each site's own</option>
-              <option value="ten">Out of 10</option>
-            </select>
-          </SetupOverlayField>
+          <SetupSegmentedField
+            label="Scale"
+            onChange={(ratingBadgeScale) => setOverlay((o) => ({ ...o, ratingBadgeScale }))}
+            options={RATING_BADGE_SCALES}
+            value={overlay.ratingBadgeScale}
+          />
         ) : null}
         {badgeMode ? (
-          <SetupOverlayField label="Position">
-            <select
-              className="polis-select w-full"
-              onChange={(e) =>
-                setOverlay((o) => ({ ...o, ratingBadgePosition: e.target.value as RatingBadgePosition }))
-              }
-              value={overlay.ratingBadgePosition}
-            >
-              <option value="bottom">Bottom</option>
-              <option value="top">Top right</option>
-            </select>
-          </SetupOverlayField>
+          <SetupSegmentedField
+            label="Position"
+            onChange={(ratingBadgePosition) => setOverlay((o) => ({ ...o, ratingBadgePosition }))}
+            options={RATING_BADGE_POSITIONS}
+            value={overlay.ratingBadgePosition}
+          />
         ) : null}
         {landscape || badgeMode ? null : (
           <ScoreStylePicker
@@ -721,7 +646,7 @@ export function SetupOverlayPanel(props: {
           </SetupOverlayField>
         ) : null}
         <SetupOverlayRange
-          label={badgeMode ? "Badge size" : classic ? "Font size" : "Ring size"}
+          label="Size"
           max={LABEL_RANGE_MAX}
           min={LABEL_RANGE_MIN}
           onChange={(ratingFontSize) => setOverlay((o) => ({ ...o, ratingFontSize }))}
@@ -742,7 +667,7 @@ export function SetupOverlayPanel(props: {
         />
         )}
       {badgeMode && overlay.ratingBadgeStyle === "logo" ? (
-          <p className="text-[11px] leading-snug text-zinc-400 sm:col-span-2">{RATING_LOGO_NOTICE}</p>
+          <p className="text-xs text-zinc-400 sm:col-span-2">{RATING_LOGO_NOTICE}</p>
         ) : null}
       </PosterPartRow>
 
@@ -758,21 +683,14 @@ export function SetupOverlayPanel(props: {
           part="genre"
           summary={genreSummary(overlay)}
         >
-          <SetupOverlayField label="Genres">
-            <select
-              className="polis-select w-full"
-              onChange={(e) => setOverlay((o) => ({ ...o, genreMode: e.target.value as GenreMode }))}
-              value={overlay.genreMode}
-            >
-              {GENRE_MODES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </SetupOverlayField>
+          <SetupSegmentedField
+            label="Genres"
+            onChange={(genreMode) => setOverlay((o) => ({ ...o, genreMode }))}
+            options={GENRE_MODES}
+            value={overlay.genreMode}
+          />
           <SetupOverlayRange
-            label="Font size"
+            label="Size"
             max={LABEL_RANGE_MAX}
             min={LABEL_RANGE_MIN}
             onChange={(genreFontSize) => setOverlay((o) => ({ ...o, genreFontSize }))}
@@ -794,27 +712,35 @@ export function SetupOverlayPanel(props: {
       )}
 
       <PosterPartRow
-        name="Shade and labels"
+        name="Artwork"
+        onToggle={toggle("artwork")}
+        open={openPart === "artwork"}
+        part="artwork"
+        startsGroup
+        summary={artworkSummary(overlay, landscape)}
+      >
+        {landscape ? (
+          <p className="text-sm text-zinc-400 sm:col-span-2">{LANDSCAPE_ARTWORK_NOTE}</p>
+        ) : (
+          <div className="sm:col-span-2">{props.artworkControls}</div>
+        )}
+      </PosterPartRow>
+
+      <PosterPartRow
+        name="Background shade"
         onToggle={toggle("shade")}
         open={openPart === "shade"}
         part="shade"
         summary={shadeSummary(overlay)}
       >
-        <SetupOverlayField label="Shade">
-          <select
-            className="polis-select w-full"
-            onChange={(e) => setOverlay((o) => ({ ...o, shade: e.target.value as ShadeLevel }))}
+        <SetupSegmentedField
+            label="Shade"
+            onChange={(shade) => setOverlay((o) => ({ ...o, shade }))}
+            options={SHADES}
             value={overlay.shade}
-          >
-            {SHADES.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </SetupOverlayField>
+          />
         <SetupOverlayRange
-          label="Label background"
+          label="Behind labels"
           max={PILL_ALPHA_MAX}
           min={PILL_ALPHA_MIN}
           onChange={(pillAlpha) => setOverlay((o) => ({ ...o, pillAlpha }))}
@@ -836,19 +762,12 @@ export function SetupOverlayPanel(props: {
       >
         {overlay.episodeStyle === "off" ? null : (
           <>
-            <SetupOverlayField label="Style">
-              <select
-                className="polis-select w-full"
-                onChange={(e) => setOverlay((o) => ({ ...o, episodeStyle: e.target.value as EpisodeStyle }))}
-                value={overlay.episodeStyle}
-              >
-                {EPISODE_STYLE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </SetupOverlayField>
+            <SetupSegmentedField
+              label="Style"
+              onChange={(episodeStyle) => setOverlay((o) => ({ ...o, episodeStyle }))}
+              options={EPISODE_STYLE_OPTIONS}
+              value={overlay.episodeStyle}
+            />
             <div aria-label="Show on each thumbnail" className="flex flex-wrap gap-2 sm:col-span-2" role="group">
               {EPISODE_PART_OPTIONS.map((option) => (
                 <ChipToggle

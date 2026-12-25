@@ -28,3 +28,14 @@ export function stremioInstallUrls(publicBase: string, configId: string) {
 export function stremioLegacyInstallUrl(publicBase: string): string {
   return `${normalizePublicBase(publicBase)}${STREMIO_MANIFEST_PATH}`;
 }
+
+const HTTPS_SCHEME = /^https:\/\//i;
+const STREMIO_WEB_ADDONS_URL = "https://web.stremio.com/#/addons?addon=";
+
+export function addonDeepLink(installUrl: string): string | null {
+  return HTTPS_SCHEME.test(installUrl) ? installUrl.replace(HTTPS_SCHEME, "stremio://") : null;
+}
+
+export function addonWebInstallUrl(installUrl: string): string {
+  return `${STREMIO_WEB_ADDONS_URL}${encodeURIComponent(installUrl)}`;
+}

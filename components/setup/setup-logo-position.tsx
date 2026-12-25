@@ -18,7 +18,7 @@ export function SetupLogoPosition(props: { value: GridCell; onChange: (cell: Gri
   return (
     <fieldset className="block">
       <legend className="mb-1.5 block text-sm text-zinc-300">Position</legend>
-      <div className="grid w-fit grid-cols-3 gap-1.5 rounded-lg border border-zinc-800 p-1.5">
+      <div className="grid w-fit grid-cols-3 gap-1.5 rounded-xl bg-white/8 p-1.5">
         {LOGO_CELL_LABELS.map((label, index) => {
           const selected = props.value === index;
           return (
@@ -26,13 +26,13 @@ export function SetupLogoPosition(props: { value: GridCell; onChange: (cell: Gri
               aria-label={label}
               aria-pressed={selected}
               className={`polis-focus flex h-11 w-11 items-center justify-center rounded-md transition-colors ${
-                selected ? "polis-selected" : "hover:bg-white/5"
+                selected ? "polis-selected" : "text-zinc-600 hover:bg-white/5"
               }`}
               key={label}
               onClick={() => props.onChange(index as GridCell)}
               type="button"
             >
-              <span aria-hidden className="h-2 w-5 rounded-full bg-zinc-500" />
+              <span aria-hidden className="h-2 w-5 rounded-full bg-current" />
             </button>
           );
         })}

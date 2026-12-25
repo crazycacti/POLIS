@@ -23,13 +23,16 @@ export function SetupOverlayRange(props: {
   unit?: string;
 }) {
   return (
-    <SetupOverlayField className={props.className} label={props.label}>
-      <span className="mb-1 flex justify-end font-mono text-xs text-zinc-400">
-        {props.value}
-        {props.unit ?? "px"}
+    <label className={`block sm:col-span-2 ${props.className ?? ""}`}>
+      <span className="mb-1 flex justify-between text-sm text-zinc-300">
+        {props.label}
+        <span className="tabular-nums text-zinc-400">
+          {props.value}
+          {props.unit}
+        </span>
       </span>
       <input
-        className="w-full accent-cyan-500"
+        className="h-6 w-full accent-white pointer-coarse:h-11"
         max={props.max}
         min={props.min}
         onChange={(e) => {
@@ -39,7 +42,7 @@ export function SetupOverlayRange(props: {
         type="range"
         value={props.value}
       />
-    </SetupOverlayField>
+    </label>
   );
 }
 

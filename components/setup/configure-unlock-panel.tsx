@@ -31,7 +31,7 @@ export function ConfigureUnlockPanel(props: {
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setError(data.error ?? "Could not unlock configuration.");
+        setError(data.error ?? "Could not unlock this profile.");
         return;
       }
       props.onUnlocked();
@@ -43,13 +43,9 @@ export function ConfigureUnlockPanel(props: {
   }
 
   return (
-    <div className="mx-auto max-w-md px-6 py-16">
-      <h1 className="text-2xl font-semibold tracking-tight text-white">Unlock configuration</h1>
-      <p className="mt-2 text-sm text-zinc-400">
-        Enter the password for profile{" "}
-        <code className="font-mono text-xs text-zinc-400">{props.configId}</code>.
-      </p>
-      <form className="mt-8 space-y-4" onSubmit={submit}>
+    <div className="mx-auto max-w-sm px-6 py-24">
+      <h1 className="text-2xl font-semibold tracking-tight text-white">Unlock your profile</h1>
+      <form className="mt-6 space-y-4" onSubmit={submit}>
         <input
           aria-hidden
           autoComplete="username"
@@ -76,7 +72,7 @@ export function ConfigureUnlockPanel(props: {
             />
             <button
               aria-label={visible ? "Hide password" : "Show password"}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-zinc-400 transition-colors hover:text-zinc-200 polis-focus"
+              className="absolute right-0.5 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-zinc-400 transition-colors hover:text-zinc-200 polis-focus"
               disabled={loading}
               onClick={() => setVisible((v) => !v)}
               type="button"
@@ -90,12 +86,12 @@ export function ConfigureUnlockPanel(props: {
           </div>
         </label>
         {error ? (
-          <p className="text-sm text-amber-200/95" role="alert">
+          <p className="text-sm text-amber-200" role="alert">
             {error}
           </p>
         ) : null}
-        <button className="polis-btn text-sm" disabled={loading} type="submit">
-          {loading ? "Unlocking…" : "Continue"}
+        <button className="polis-btn w-full pointer-coarse:min-h-11" disabled={loading} type="submit">
+          {loading ? "Unlocking" : "Unlock"}
         </button>
       </form>
     </div>
