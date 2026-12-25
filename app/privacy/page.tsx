@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Privacy",
   description: "What POLIS stores, what it sends to other services, and how to delete it.",
+  alternates: { canonical: "/privacy" },
 };
 
 const sectionClass = "space-y-3";

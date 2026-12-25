@@ -8,6 +8,8 @@ import { rootMetadata } from "@/lib/site-seo";
 
 import "./globals.css";
 
+export const dynamic = "force-dynamic";
+
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,

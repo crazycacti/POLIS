@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Credits",
   description: "Where POLIS gets its titles, posters and artwork.",
+  alternates: { canonical: "/credits" },
 };
 
 const linkClass = "text-zinc-100 underline decoration-zinc-600 underline-offset-2 hover:text-white polis-focus";
