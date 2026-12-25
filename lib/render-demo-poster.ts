@@ -1,3 +1,5 @@
+import { withPolisRenderLimit } from "@/lib/polis-render-limit";
+import { prefetchPosterLogo, type PrefetchedPosterLogo } from "@/lib/poster-logo-on-poster";
 import type { PosterPillBadge } from "@/lib/poster-badges";
 import type { PosterOverlayQuery } from "@/lib/poster-query";
 import { loadDemoArtBuffer } from "@/lib/demo-art-cache";
@@ -22,6 +24,16 @@ function tmdbCredentialFromEnv(): TmdbCredential | null {
   const token = process.env.TMDB_ACCESS_TOKEN?.trim();
   if (token) return { kind: "bearer", token };
   return null;
+}
+
+async function downloadDemoLogos(
+  logoPath: string | null,
+  alternates: string[],
+): Promise<{ prefetchedLogo: PrefetchedPosterLogo | null; prefetchedAlternates: PrefetchedPosterLogo[] }> {
+  const prefetchedLogo = logoPath ? prefetchPosterLogo(logoPath) : null;
+  const prefetchedAlternates = alternates.map(prefetchPosterLogo);
+  await Promise.allSettled([prefetchedLogo?.bytes, ...prefetchedAlternates.map((logo) => logo.bytes)]);
+  return { prefetchedLogo, prefetchedAlternates };
 }
 
 function demoLanguage(): string {
@@ -83,19 +95,24 @@ async function renderLandscapeFromDemo(
     overlay.logoOnPoster && artTextless
       ? (landscape?.logoPaths ?? (await demoLogoPaths(demo, overlay)))
       : [];
-  const [logoPath = null, ...logoAlternates] = logoPaths;
-  return renderLandscapeSoft({
-    imageBuffer: landscape?.buffer ?? portraitArt,
-    artTextless,
-    overlay,
-    ratingValueTen,
-    ratingColorSource: overlay.rating ? overlay.ratingSource : null,
-    trendBadges: overlay.trendTags ? demoTrendBadges(demo) : [],
-    qualityMarkIds: overlay.qualityTags ? normalizeQualityMarkIds(demo.qualityMarkIds) : [],
-    ageBadge: overlay.ageRating && demo.ageLabel ? { text: demo.ageLabel, kind: "age" } : null,
-    logoPath,
-    logoAlternates: logoAlternates.slice(0, MAX_LOGO_ALTERNATES),
-  });
+  const [logoPath = null, ...otherLogos] = logoPaths;
+  const logoAlternates = otherLogos.slice(0, MAX_LOGO_ALTERNATES);
+  const logos = await downloadDemoLogos(logoPath, logoAlternates);
+  return withPolisRenderLimit(() =>
+    renderLandscapeSoft({
+      imageBuffer: landscape?.buffer ?? portraitArt,
+      artTextless,
+      overlay,
+      ratingValueTen,
+      ratingColorSource: overlay.rating ? overlay.ratingSource : null,
+      trendBadges: overlay.trendTags ? demoTrendBadges(demo) : [],
+      qualityMarkIds: overlay.qualityTags ? normalizeQualityMarkIds(demo.qualityMarkIds) : [],
+      ageBadge: overlay.ageRating && demo.ageLabel ? { text: demo.ageLabel, kind: "age" } : null,
+      logoPath,
+      logoAlternates,
+      ...logos,
+    }),
+  );
 }
 
 export async function renderDemoPosterJpeg(
@@ -127,7 +144,8 @@ export async function renderPosterFromDemo(
     return renderLandscapeFromDemo(art, demo, overlay, ratingValueTen);
   }
 
-  const [logoPath = null, ...logoAlternates] = await demoLogoPaths(demo, overlay);
+  const [logoPath = null, ...otherLogos] = await demoLogoPaths(demo, overlay);
+  const logoAlternates = otherLogos.slice(0, MAX_LOGO_ALTERNATES);
 
   const qualityMarkIds = overlay.qualityTags
     ? normalizeQualityMarkIds(demo.qualityMarkIds)
@@ -137,19 +155,23 @@ export async function renderPosterFromDemo(
     overlay.ageRating && demo.ageLabel ? { text: demo.ageLabel, kind: "age" } : null;
 
   if (softFontAvailable()) {
-    return renderSoftPoster({
-      imageBuffer: art,
-      artTextless: demo.artTextless,
-      overlay,
-      genreNames: demo.genreNames,
-      ratingValueTen,
-      ratingColorSource: overlay.rating ? overlay.ratingSource : null,
-      trendBadges,
-      qualityMarkIds,
-      ageBadge,
-      logoPath,
-      logoAlternates: logoAlternates.slice(0, MAX_LOGO_ALTERNATES),
-    });
+    const logos = await downloadDemoLogos(logoPath, logoAlternates);
+    return withPolisRenderLimit(() =>
+      renderSoftPoster({
+        imageBuffer: art,
+        artTextless: demo.artTextless,
+        overlay,
+        genreNames: demo.genreNames,
+        ratingValueTen,
+        ratingColorSource: overlay.rating ? overlay.ratingSource : null,
+        trendBadges,
+        qualityMarkIds,
+        ageBadge,
+        logoPath,
+        logoAlternates,
+        ...logos,
+      }),
+    );
   }
 
   return renderPosterJpeg({

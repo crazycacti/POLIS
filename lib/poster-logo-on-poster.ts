@@ -5,7 +5,8 @@ import {
 } from "@/lib/poster-footer-pill";
 import type { GridCell, LogoSize } from "@/lib/poster-query";
 import { LOGO_GAP_SHARE, logoMaxBox } from "@/lib/poster-type-scale";
-import { renderLogoPng } from "@/lib/render-logo-default";
+import { INTERMEDIATE_PNG } from "@/lib/poster-encode";
+import { fetchLogoBytes, logoPixels } from "@/lib/render-logo-default";
 import sharp from "sharp";
 
 export function posterLogoAboveFooterGap(canvasW: number): number {
@@ -102,22 +103,19 @@ export function computePosterLogoPlacement(params: {
 
 async function trimLogoTransparentPadding(buf: Buffer): Promise<Buffer> {
   try {
-    const trimmed = await sharp(buf).trim().png().toBuffer();
-    const meta = await sharp(trimmed).metadata();
-    if ((meta.width ?? 0) > 0 && (meta.height ?? 0) > 0) {
-      return trimmed;
-    }
+    const trimmed = await sharp(buf).trim().png(INTERMEDIATE_PNG).toBuffer({ resolveWithObject: true });
+    if (trimmed.info.width > 0 && trimmed.info.height > 0) return trimmed.data;
   } catch {}
   return buf;
 }
 
-export type PrefetchedPosterLogo = { path: string; png: Promise<Buffer | null> };
+export type PrefetchedPosterLogo = { path: string; bytes: Promise<Buffer | null> };
 
 export function prefetchPosterLogo(logoPath: string): PrefetchedPosterLogo {
-  const png = renderLogoPng(logoPath, "w500");
-  // Marks the rejection handled when the art never needs a logo; awaiting png still throws.
-  png.catch(() => undefined);
-  return { path: logoPath, png };
+  const bytes = fetchLogoBytes(logoPath, "w500");
+  // Marks the rejection handled when the art never needs a logo; awaiting bytes still throws.
+  bytes.catch(() => undefined);
+  return { path: logoPath, bytes };
 }
 
 export async function preparePosterLogoRaster(
@@ -126,12 +124,10 @@ export async function preparePosterLogoRaster(
   prefetched?: PrefetchedPosterLogo | null,
 ): Promise<{ buffer: Buffer; width: number; height: number } | null> {
   ensurePolisSharpConfigured();
-  const raw = await (prefetched?.path === logoPath
-    ? prefetched.png
-    : renderLogoPng(logoPath, "w500"));
-  if (!raw) return null;
+  const bytes = await (prefetched?.path === logoPath ? prefetched.bytes : fetchLogoBytes(logoPath, "w500"));
+  if (!bytes) return null;
 
-  const trimmed = await trimLogoTransparentPadding(raw);
+  const trimmed = await trimLogoTransparentPadding(await logoPixels(bytes));
   const meta = await sharp(trimmed).metadata();
   const logoW = meta.width ?? 1;
   const logoH = meta.height ?? 1;
@@ -146,7 +142,7 @@ export async function preparePosterLogoRaster(
       fit: "inside",
       withoutEnlargement: true,
     })
-    .png()
+    .png(INTERMEDIATE_PNG)
     .toBuffer();
   const outMeta = await sharp(buffer).metadata();
   return {
@@ -195,7 +191,7 @@ export async function applyTitleLogoToPosterBuffer(params: {
             height: placement.height,
             fit: "fill",
           })
-          .png()
+          .png(INTERMEDIATE_PNG)
           .toBuffer();
 
   return sharp(params.baseBuf)

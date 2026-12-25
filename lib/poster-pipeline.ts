@@ -161,7 +161,7 @@ export async function renderPosterForImdb(params: {
     logoPath == null ? null : prefetchedLogo?.path === logoPath ? prefetchedLogo : prefetchPosterLogo(logoPath);
   const alternateLogos = logoAlternates.map((path) => prefetchPosterLogo(path));
   await Promise.all(
-    [primaryLogo, ...alternateLogos].map((logo) => (logo ? logo.png.catch(() => null) : null)),
+    [primaryLogo, ...alternateLogos].map((logo) => (logo ? logo.bytes.catch(() => null) : null)),
   );
 
   if (params.overlay.posterShape === "landscape" && softFontAvailable()) {

@@ -2,9 +2,10 @@ import { downloadArtworkOrThrow } from "@/lib/artwork-download";
 import { ensurePolisSharpConfigured } from "@/lib/polis-sharp-config";
 import { readPolisDiskBytes, writePolisDiskBytes } from "@/lib/polis-disk-cache";
 import { type CpuStage, runWithoutRenderLimit } from "@/lib/polis-render-limit";
+import { INTERMEDIATE_PNG } from "@/lib/poster-encode";
 import { polisSingleflight } from "@/lib/polis-singleflight";
 import { upstreamNextRevalidateSeconds } from "@/lib/upstream-json-cache";
-import sharp from "sharp";
+import sharp, { type PngOptions } from "sharp";
 
 export type TmdbLogoSize = "w500" | "original";
 
@@ -19,7 +20,7 @@ export function isTmdbLogoPath(logoRef: string): boolean {
   return logoRef.startsWith("/");
 }
 
-async function fetchLogoBytes(logoRef: string, size: TmdbLogoSize): Promise<Buffer | null> {
+export async function fetchLogoBytes(logoRef: string, size: TmdbLogoSize): Promise<Buffer | null> {
   if (!isTmdbLogoPath(logoRef)) return downloadArtworkOrThrow(logoRef);
   const cacheKey = `${size}${logoRef}`;
   const cached = await readPolisDiskBytes(TMDB_LOGO_NAMESPACE, TMDB_LOGO_SCOPE, cacheKey, TMDB_LOGO_EXT, TMDB_LOGO_TTL_MS);
@@ -48,11 +49,15 @@ export async function renderLogoPng(
   return cpuStage(() => normalizeLogoPng(buf));
 }
 
-async function normalizeLogoPng(buf: Buffer): Promise<Buffer> {
+export function logoPixels(buf: Buffer): Promise<Buffer> {
+  return normalizeLogoPng(buf, INTERMEDIATE_PNG);
+}
+
+async function normalizeLogoPng(buf: Buffer, png?: PngOptions): Promise<Buffer> {
   const meta = await sharp(buf).metadata();
   const w = meta.width ?? LOGO_FALLBACK_WIDTH;
   if (w <= LOGO_MAX_WIDTH) {
-    return sharp(buf).png().toBuffer();
+    return sharp(buf).png(png).toBuffer();
   }
   return sharp(buf)
     .resize({
@@ -60,6 +65,6 @@ async function normalizeLogoPng(buf: Buffer): Promise<Buffer> {
       fit: "inside",
       withoutEnlargement: false,
     })
-    .png()
+    .png(png)
     .toBuffer();
 }
