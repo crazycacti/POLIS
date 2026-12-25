@@ -49,6 +49,30 @@ function loadFontFromPaths(paths: string[]): opentype.Font | null {
   return null;
 }
 
+const PATH_DECIMALS = 2;
+
+function roundCoordinate(value: number): number {
+  const scale = 10 ** PATH_DECIMALS;
+  return Math.round(value * scale) / scale;
+}
+
+export function roundedPathData(path: ReturnType<opentype.Glyph["getPath"]>): string {
+  for (const command of path.commands) {
+    if (command.type === "Z") continue;
+    command.x = roundCoordinate(command.x);
+    command.y = roundCoordinate(command.y);
+    if (command.type === "Q" || command.type === "C") {
+      command.x1 = roundCoordinate(command.x1);
+      command.y1 = roundCoordinate(command.y1);
+    }
+    if (command.type === "C") {
+      command.x2 = roundCoordinate(command.x2);
+      command.y2 = roundCoordinate(command.y2);
+    }
+  }
+  return path.toPathData(PATH_DECIMALS);
+}
+
 export function getOverlayFont(weight: OverlayFontWeight): opentype.Font | null {
   const cached = fontCache.get(weight);
   if (cached !== undefined) return cached;
@@ -113,7 +137,7 @@ export function buildTrendPillGlyphLayout(
   for (const ch of text) {
     const glyph = font.charToGlyph(ch);
     const glyphPath = glyph.getPath(cursor, baseline, fontSize);
-    pathParts.push(glyphPath.toPathData(2));
+    pathParts.push(roundedPathData(glyphPath));
     const bbox = glyphPath.getBoundingBox();
     minX = Math.min(minX, bbox.x1);
     minY = Math.min(minY, bbox.y1);

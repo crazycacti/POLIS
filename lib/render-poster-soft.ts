@@ -1,4 +1,4 @@
-import sharp, { type OverlayOptions } from "sharp";
+import sharp, { type OverlayOptions, type Sharp } from "sharp";
 
 import { ensurePolisSharpConfigured } from "@/lib/polis-sharp-config";
 import type { PosterPillBadge } from "@/lib/poster-badges";
@@ -28,11 +28,15 @@ const PAD_X = 0.08;
 const PAD_BOTTOM = 0.055;
 const PAD_TOP = 0.05;
 export const RING_DIAMETER = 0.17;
-export const RING_STROKE = 0.012;
+const RING_STROKE_SHARE = 0.055;
+const RING_SCORE_SHARE = 0.43;
 const FOOTER_GAP = 0.04;
 export const TOP_ITEM_GAP = 0.5;
 const TOP_ROW_MIN_SCALE = 0.75;
+export const POSTER_TOP_ROW_MIN_SCALE = 0.65;
 const TOP_ROW_SCALE_STEP = 0.05;
+const LONE_LABEL_MIN_SCALE = 0.55;
+const TAB_ROUNDING_SLACK = 2;
 
 const MARK_TEXT: Record<QualityMarkId, string> = {
   "4k": "4K",
@@ -42,9 +46,19 @@ const MARK_TEXT: Record<QualityMarkId, string> = {
   hdr: "HDR",
 };
 const MARK_ORDER: QualityMarkId[] = ["4k", "1080p", "720p", "dolby", "hdr"];
-const BLUR_BAND = 0.2;
+const BLUR_STEPS: { band: number; sigma: number }[] = [
+  { band: 0.34, sigma: 0.008 },
+  { band: 0.24, sigma: 0.02 },
+];
+const BLUR_SOLID_SHARE = 0.45;
 const SCRIM_BAND = 0.38;
-const BLUR_SIGMA = 0.012;
+const SHADE_SAMPLE_BAND = 0.3;
+const SHADE_MAX_LUMINANCE = 0.007;
+const SHADE_SATURATION = 1.7;
+const SHADE_SAMPLE_WIDTH = 32;
+const SHADE_GRAY_WEIGHT = 8;
+const FROST_SIGMA = 0.032;
+const FROST_SATURATION = 1.35;
 
 const LOGO_SHADOW_SIGMA = 0.012;
 export const LOGO_SHADOW_OFFSET = 0.004;
@@ -58,18 +72,20 @@ const LOGO_SCRIM_MAX_ALPHA = 0.6;
 const LOGO_SCRIM_PAD = 0.06;
 const LOGO_SCRIM_SIGMA = 0.03;
 
-const RING_TRACK = "rgba(255,255,255,0.22)";
-const RING_DISC = "rgba(0,0,0,0.38)";
+const RING_DISC = "rgba(0,0,0,0.55)";
 export const CAPSULE_HEIGHT = 1.85;
 export const CAPSULE_PAD_X = 0.62;
 const SHADE_STRENGTH: Record<ShadeLevel, number> = { auto: 1, off: 0, light: 0.5, strong: 1.4 };
 const MAX_SCRIM_ALPHA = 0.95;
 const TAB_HEIGHT = 1.95;
 const TAB_RADIUS = 0.34;
+const TAB_PAD_X = CAPSULE_PAD_X * 1.3;
 const CAPSULE_MAX_LUMINANCE = 0.12;
 const CAPSULE_DARKEN = 0.45;
+const CAPSULE_BRIGHT_PERCENTILE = 0.95;
+const GENRE_MIN_SCALE = 0.8;
 const TEXT_PRIMARY = "#ffffff";
-export const RATING_BADGE_SCALE = 0.72;
+export const RATING_BADGE_SCALE = 0.66;
 const RATING_BADGE_GAP = 0.02;
 const RATING_BADGE_ROW_SHARE_WITH_GENRE = 0.72;
 const RATING_BADGE_STACK_MAX_SHARE = 0.6;
@@ -146,24 +162,22 @@ export function ratingRingSvg(params: {
   cx: number;
   cy: number;
   diameter: number;
-  stroke: number;
   valueTen: number;
   color: string;
-  scoreFs: number;
 }): string[] {
-  const { cx, cy, stroke, valueTen, scoreFs } = params;
-  const r = (params.diameter - stroke) / 2;
+  const { cx, cy, diameter, valueTen } = params;
+  const stroke = Math.max(2, diameter * RING_STROKE_SHARE);
+  const r = (diameter - stroke) / 2;
   const circumference = 2 * Math.PI * r;
   const filled = Math.max(0, Math.min(1, valueTen / 10)) * circumference;
-  const color = escapeXml(params.color);
   const parts = [
-    `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(2)}" fill="${RING_DISC}" stroke="${RING_TRACK}" stroke-width="${stroke.toFixed(2)}"/>`,
-    `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(2)}" fill="none" stroke="${color}" stroke-width="${stroke.toFixed(2)}" stroke-linecap="round" stroke-dasharray="${filled.toFixed(2)} ${circumference.toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"/>`,
+    `<circle cx="${cx}" cy="${cy}" r="${(diameter / 2).toFixed(2)}" fill="${RING_DISC}"/>`,
+    `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(2)}" fill="none" stroke="${escapeXml(params.color)}" stroke-width="${stroke.toFixed(2)}" stroke-linecap="round" stroke-dasharray="${filled.toFixed(2)} ${circumference.toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"/>`,
   ];
   const label = scoreLabel(valueTen);
-  const x = cx - measureSoftText(label, scoreFs, 700) / 2;
-  const baseline = cy + softCapHeight(scoreFs, 700) / 2;
-  const placed = softTextPath(label, x, baseline, scoreFs, 700);
+  const fs = diameter * RING_SCORE_SHARE;
+  const x = cx - measureSoftText(label, fs, 700) / 2;
+  const placed = softTextPath(label, x, cy + softCapHeight(fs, 700) / 2, fs, 700);
   if (placed) parts.push(`<path d="${placed.d}" fill="${TEXT_PRIMARY}"/>`);
   return parts;
 }
@@ -180,27 +194,115 @@ export function pillOpacity(overlay: Pick<PosterOverlayQuery, "pillAlpha">): num
   return overlay.pillAlpha / 100;
 }
 
-function gradientSvg(w: number, h: number, stops: [number, number][]): Buffer {
+function gradientSvg(w: number, h: number, stops: [number, number][], color = "#000"): Buffer {
   const stopTags = stops
-    .map(([offset, alpha]) => `<stop offset="${offset}" stop-color="#000" stop-opacity="${scrimAlpha(alpha)}"/>`)
+    .map(([offset, alpha]) => `<stop offset="${offset}" stop-color="${color}" stop-opacity="${scrimAlpha(alpha)}"/>`)
     .join("");
   return Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><linearGradient id="g" x1="0" y1="1" x2="0" y2="0">${stopTags}</linearGradient></defs><rect width="${w}" height="${h}" fill="url(#g)"/></svg>`,
   );
 }
 
-async function softBlurBand(baseBuf: Buffer, w: number, h: number): Promise<{ input: Buffer; top: number; left: number }> {
-  const bandH = Math.round(h * BLUR_BAND);
-  const top = h - bandH;
-  const mask = await sharp(gradientSvg(w, bandH, [[0, 0.9], [0.5, 0.55], [1, 0]])).png(INTERMEDIATE_PNG).toBuffer();
-  const band = await sharp(baseBuf)
-    .extract({ left: 0, top, width: w, height: bandH })
-    .blur(Math.max(1, w * BLUR_SIGMA))
-    .ensureAlpha()
-    .composite([{ input: mask, blend: "dest-in" }])
-    .png(INTERMEDIATE_PNG)
-    .toBuffer();
-  return { input: band, top, left: 0 };
+type Pixels = { data: Buffer; info: { width: number; height: number; channels: 1 | 2 | 3 | 4 } };
+
+function readPixels(image: Sharp): Promise<Pixels> {
+  return image.raw().toBuffer({ resolveWithObject: true });
+}
+
+function openPixels({ data, info }: Pixels): Sharp {
+  return sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
+}
+
+function pixelLayer({ data, info }: Pixels, at: { top: number; left: number }): OverlayOptions {
+  return { input: data, raw: { width: info.width, height: info.height, channels: info.channels }, ...at };
+}
+
+async function bottomBlurLayers(base: Pixels, w: number, h: number): Promise<OverlayOptions[]> {
+  return Promise.all(
+    BLUR_STEPS.map(async ({ band, sigma }) => {
+      const height = Math.round(h * band);
+      const top = h - height;
+      const mask = Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${height}"><defs><linearGradient id="g" x1="0" y1="1" x2="0" y2="0"><stop offset="${BLUR_SOLID_SHARE}" stop-color="#000"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient></defs><rect width="${w}" height="${height}" fill="url(#g)"/></svg>`,
+      );
+      const blurred = await readPixels(
+        openPixels(base)
+          .extract({ left: 0, top, width: w, height })
+          .blur(w * sigma)
+          .ensureAlpha()
+          .composite([{ input: mask, blend: "dest-in" }]),
+      );
+      return pixelLayer(blurred, { top, left: 0 });
+    }),
+  );
+}
+
+function meanColor(data: Buffer, channels: number, grayWeight: number | null = null): { r: number; g: number; b: number } {
+  const sum = { r: 0, g: 0, b: 0 };
+  let total = 0;
+  for (let i = 0; i + 2 < data.length; i += channels) {
+    const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
+    const weight = grayWeight == null ? 1 : Math.max(r, g, b) - Math.min(r, g, b) + grayWeight;
+    sum.r += r * weight;
+    sum.g += g * weight;
+    sum.b += b * weight;
+    total += weight;
+  }
+  return { r: sum.r / total, g: sum.g / total, b: sum.b / total };
+}
+
+function brightLuminance(data: Buffer, channels: number): number {
+  const lums = new Float64Array(Math.floor(data.length / channels));
+  for (let i = 0; i < lums.length; i++) {
+    lums[i] = pixelLuminance(data[i * channels]!, data[i * channels + 1]!, data[i * channels + 2]!);
+  }
+  lums.sort();
+  return lums[Math.min(lums.length - 1, Math.floor(lums.length * CAPSULE_BRIGHT_PERCENTILE))] ?? 0;
+}
+
+async function artShadeColor(base: Pixels, w: number, h: number): Promise<string> {
+  const height = Math.round(h * SHADE_SAMPLE_BAND);
+  const { data, info } = await readPixels(
+    openPixels(base)
+      .extract({ left: 0, top: h - height, width: w, height })
+      .resize({ width: SHADE_SAMPLE_WIDTH })
+      .removeAlpha(),
+  );
+  const mean = meanColor(data, info.channels, SHADE_GRAY_WEIGHT);
+  const gray = (mean.r + mean.g + mean.b) / 3;
+  const [r, g, b] = [mean.r, mean.g, mean.b].map((c) =>
+    Math.min(255, Math.max(0, gray + (c - gray) * SHADE_SATURATION)),
+  ) as [number, number, number];
+  const lum = pixelLuminance(r, g, b);
+  const k = lum > SHADE_MAX_LUMINANCE ? (SHADE_MAX_LUMINANCE / lum) ** (1 / 2.4) : 1;
+  return `rgb(${Math.round(r * k)},${Math.round(g * k)},${Math.round(b * k)})`;
+}
+
+async function frostedPatch(base: Pixels, capsule: { rect: Rect; tab?: boolean }, alpha: number): Promise<OverlayOptions> {
+  const { rect } = capsule;
+  const blurred = await readPixels(
+    openPixels(base)
+      .extract(rect)
+      .blur(POSTER_WIDTH * FROST_SIGMA)
+      .modulate({ saturation: FROST_SATURATION })
+      .removeAlpha(),
+  );
+  const mean = meanColor(blurred.data, blurred.info.channels);
+  const bright = brightLuminance(blurred.data, blurred.info.channels);
+  const darken = Math.min(
+    capsuleDarkenFactor(pixelLuminance(mean.r, mean.g, mean.b)),
+    bright > CAPSULE_MAX_LUMINANCE ? (CAPSULE_MAX_LUMINANCE / bright) ** (1 / 2.4) : 1,
+  );
+  const mask = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${rect.width}" height="${rect.height}"><path d="${capsulePath({ ...rect, left: 0, top: 0 }, capsule.tab ?? false)}" fill="#000" fill-opacity="${alpha}"/></svg>`,
+  );
+  const patch = await readPixels(
+    openPixels(blurred)
+      .linear(darken, 0)
+      .ensureAlpha()
+      .composite([{ input: mask, blend: "dest-in" }]),
+  );
+  return pixelLayer(patch, { top: rect.top, left: rect.left });
 }
 
 export async function logoShadow(logo: Buffer, w: number): Promise<{ input: Buffer; pad: number }> {
@@ -239,10 +341,10 @@ type LogoSample = {
   backdropHigh: number;
 };
 
-export async function sampleLogo(logo: Buffer, base: Buffer, rect: Rect): Promise<LogoSample> {
+export async function sampleLogo(logo: Buffer, base: Buffer | Sharp, rect: Rect): Promise<LogoSample> {
   const [logoRaw, backRaw] = await Promise.all([
     sharp(logo).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
-    sharp(base).extract(rect).removeAlpha().raw().toBuffer({ resolveWithObject: true }),
+    (Buffer.isBuffer(base) ? sharp(base) : base).extract(rect).removeAlpha().raw().toBuffer({ resolveWithObject: true }),
   ]);
   const count = rect.width * rect.height;
   const logoLum = new Float64Array(count);
@@ -301,6 +403,7 @@ export function logoScrim(
   h: number,
   alpha: number,
   scaleRef = w,
+  color = "#000",
 ): { input: Buffer; top: number; left: number } {
   const blur = scaleRef * LOGO_SCRIM_SIGMA;
   const inset = Math.round(scaleRef * LOGO_SCRIM_PAD / 2);
@@ -313,18 +416,22 @@ export function logoScrim(
   const ry = rect.top - top - inset;
   return {
     input: Buffer.from(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${blur.toFixed(2)}"/></filter><rect x="${rx}" y="${ry}" width="${rect.width + inset * 2}" height="${rect.height + inset * 2}" rx="${inset}" fill="#000" fill-opacity="${alpha.toFixed(3)}" filter="url(#b)"/></svg>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${blur.toFixed(2)}"/></filter><rect x="${rx}" y="${ry}" width="${rect.width + inset * 2}" height="${rect.height + inset * 2}" rx="${inset}" fill="${color}" fill-opacity="${alpha.toFixed(3)}" filter="url(#b)"/></svg>`,
     ),
     top,
     left,
   };
 }
 
-async function capsuleFill(base: Buffer, rect: Rect, alpha: number): Promise<string> {
-  const { r, g, b } = await regionBadgeBackground(base, rect);
-  const lum = pixelLuminance(r, g, b);
+function capsuleDarkenFactor(lum: number): number {
   const target = Math.min(CAPSULE_MAX_LUMINANCE, lum * CAPSULE_DARKEN);
-  const k = lum > 0 ? (target / lum) ** (1 / 2.4) : 1;
+  return lum > 0 ? (target / lum) ** (1 / 2.4) : 1;
+}
+
+async function capsuleFill(base: Buffer, rect: Rect, alpha: number): Promise<string> {
+  if (alpha === 0) return "none";
+  const { r, g, b } = await regionBadgeBackground(base, rect);
+  const k = capsuleDarkenFactor(pixelLuminance(r, g, b));
   return `rgba(${Math.round(r * k)},${Math.round(g * k)},${Math.round(b * k)},${alpha})`;
 }
 
@@ -346,8 +453,17 @@ export function capsuleAt(text: string, fs: number, left: number, centerY: numbe
   return { text: fitted, fs, tab: false, rect: { left, top: Math.round(centerY - height / 2), width, height } };
 }
 
+function fitCapsuleAt(text: string, fs: number, left: number, centerY: number, maxW: number): Capsule | null {
+  const smallest = Math.round(fs * GENRE_MIN_SCALE);
+  for (let size = fs; size > smallest; size--) {
+    const capsule = capsuleAt(text, size, left, centerY, maxW);
+    if (capsule?.text === text) return capsule;
+  }
+  return capsuleAt(text, smallest, left, centerY, maxW);
+}
+
 export function topTabAt(text: string, fs: number, w: number, maxW: number): Capsule | null {
-  const padX = Math.round(fs * CAPSULE_PAD_X * 1.3);
+  const padX = Math.round(fs * TAB_PAD_X);
   const fitted = fitSoftText(text, fs, 600, maxW - padX * 2);
   if (!fitted) return null;
   const height = Math.round(fs * TAB_HEIGHT);
@@ -355,15 +471,20 @@ export function topTabAt(text: string, fs: number, w: number, maxW: number): Cap
   return { text: fitted, fs, tab: true, rect: { left: Math.round((w - width) / 2), top: 0, width, height } };
 }
 
+function capsulePath({ left: x, top: y, width: cw, height: ch }: Rect, tab: boolean): string {
+  if (tab) {
+    const r = Math.round(ch * TAB_RADIUS);
+    return `M${x} ${y}H${x + cw}V${y + ch - r}Q${x + cw} ${y + ch} ${x + cw - r} ${y + ch}H${x + r}Q${x} ${y + ch} ${x} ${y + ch - r}Z`;
+  }
+  const r = ch / 2;
+  return `M${x + r} ${y}H${x + cw - r}A${r} ${r} 0 0 1 ${x + cw - r} ${y + ch}H${x + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
+}
+
 export async function capsuleSvg(base: Buffer, capsule: Capsule, alpha: number): Promise<string[]> {
   const { rect, fs, text } = capsule;
   const fill = await capsuleFill(base, rect, alpha);
   const { left: x, top: y, width: cw, height: ch } = rect;
-  const r = Math.round(ch * TAB_RADIUS);
-  const shape = capsule.tab
-    ? `<path d="M${x} ${y}H${x + cw}V${y + ch - r}Q${x + cw} ${y + ch} ${x + cw - r} ${y + ch}H${x + r}Q${x} ${y + ch} ${x} ${y + ch - r}Z" fill="${fill}"/>`
-    : `<rect x="${x}" y="${y}" width="${cw}" height="${ch}" rx="${(ch / 2).toFixed(2)}" fill="${fill}"/>`;
-  const parts = [shape];
+  const parts = [`<path d="${capsulePath(rect, capsule.tab)}" fill="${fill}"/>`];
   const baseline = y + ch / 2 + softCapHeight(fs, 600) / 2;
   const textX = x + (cw - measureSoftText(text, fs, 600)) / 2;
   const placed = softTextPath(text, textX, baseline, fs, 600);
@@ -466,40 +587,44 @@ export function fitTopRow(params: {
   items: TopItem[];
   fs: number;
   itemsFs?: number;
+  minScale?: number;
   w: number;
   padX: number;
 }): { label: string | null; items: TopItem[]; fs: number; itemsFs: number; itemsWidth: number } {
   const itemsFs = params.itemsFs ?? params.fs;
+  const minScale = params.minScale ?? TOP_ROW_MIN_SCALE;
   const available = params.w - params.padX * 2;
   const separation = Math.round(params.w * FOOTER_GAP);
-  const labelWidth = (fs: number) =>
-    params.label ? measureSoftText(params.label, fs, 600) + fs * CAPSULE_PAD_X * 2 : 0;
+  const labelWidth = (fs: number, pad: number) =>
+    params.label ? measureSoftText(params.label, fs, 600) + fs * pad * 2 : 0;
   const rowWidth = (items: TopItem[], scale: number) => {
     const fs = params.fs * scale;
     const right = itemsCapsuleWidth(items, scale, itemsFs);
     if (!params.label) return right;
-    return right > 0 ? labelWidth(fs) + separation + right : labelWidth(fs);
+    return right > 0 ? labelWidth(fs, CAPSULE_PAD_X) + separation + right : labelWidth(fs, TAB_PAD_X);
   };
 
   let items = params.items;
   for (;;) {
-    for (let scale = 1; scale >= TOP_ROW_MIN_SCALE - 1e-9; scale -= TOP_ROW_SCALE_STEP) {
-      if (rowWidth(items, scale) <= available) {
+    for (let scale = 1; scale >= minScale - 1e-9; scale -= TOP_ROW_SCALE_STEP) {
+      if (rowWidth(items, scale) <= available - (items.length === 0 ? TAB_ROUNDING_SLACK : 0)) {
         return {
           label: params.label,
           items: items.map((item) => scaleTopItem(item, scale)),
-          fs: Math.round(params.fs * scale),
+          fs: items.length === 0 ? Math.floor(params.fs * scale) : Math.round(params.fs * scale),
           itemsFs: Math.round(itemsFs * scale),
           itemsWidth: itemsCapsuleWidth(items, scale, itemsFs),
         };
       }
     }
     if (items.length === 0) {
+      const tabWidth = Math.max(1, labelWidth(params.fs, TAB_PAD_X));
+      const labelScale = Math.min(minScale, Math.max(LONE_LABEL_MIN_SCALE, (available - TAB_ROUNDING_SLACK) / tabWidth));
       return {
         label: params.label,
         items: [],
-        fs: Math.round(params.fs * TOP_ROW_MIN_SCALE),
-        itemsFs: Math.round(itemsFs * TOP_ROW_MIN_SCALE),
+        fs: Math.floor(params.fs * labelScale),
+        itemsFs: Math.round(itemsFs * minScale),
         itemsWidth: 0,
       };
     }
@@ -601,12 +726,12 @@ export async function renderSoftPoster(params: {
   const { overlay } = params;
 
   const inputMeta = await sharp(params.imageBuffer).metadata();
-  const baseBuf =
-    inputMeta.width === POSTER_WIDTH && inputMeta.height === POSTER_HEIGHT
-      ? params.imageBuffer
-      : await sharp(params.imageBuffer)
-          .resize(POSTER_WIDTH, POSTER_HEIGHT, { fit: "cover", position: "attention" })
-          .toBuffer();
+  const poster = sharp(params.imageBuffer);
+  if (inputMeta.width !== POSTER_WIDTH || inputMeta.height !== POSTER_HEIGHT) {
+    poster.resize(POSTER_WIDTH, POSTER_HEIGHT, { fit: "cover", position: "attention" });
+  }
+  const base = await readPixels(poster.flatten({ background: "#000" }).toColourspace("srgb"));
+  const baseBuf = await openPixels(base).png(INTERMEDIATE_PNG).toBuffer();
   const w = POSTER_WIDTH;
   const h = POSTER_HEIGHT;
 
@@ -622,7 +747,6 @@ export async function renderSoftPoster(params: {
   const badgesOnTop = showBadges && overlay.ratingBadgePosition === "top";
   const showRing = !showBadges && valueTen != null && Number.isFinite(valueTen);
   const ringD = Math.round(w * RING_DIAMETER * ringScale);
-  const ringStroke = Math.max(2, w * RING_STROKE * ringScale);
   const scoreFs = scoreTextPx(w, overlay);
   const genreFs = labelTextPx(w, overlay, "genreFontSize");
   const trendFs = labelTextPx(w, overlay, "trendFontSize");
@@ -646,15 +770,17 @@ export async function renderSoftPoster(params: {
   const prefetchedFor = (path: string) =>
     [params.prefetchedLogo, ...(params.prefetchedAlternates ?? [])].find((logo) => logo?.path === path) ?? null;
   const layers: OverlayOptions[] = [];
-  if (drawLogo) {
-    if (params.artTextless) layers.push(await softBlurBand(baseBuf, w, h));
-  }
   const shade = shadeStrength(overlay.shade);
+  const [shadeColor, blurLayers] = await Promise.all([
+    shade > 0 && (hasFooter || drawLogo) ? artShadeColor(base, w, h) : "#000",
+    drawLogo && params.artTextless && shade > 0 ? bottomBlurLayers(base, w, h) : [],
+  ]);
+  layers.push(...blurLayers);
   if ((hasFooter || drawLogo) && shade > 0) {
     const strength = (drawLogo ? 1 : 0.55) * shade;
     const scrimH = Math.round(h * SCRIM_BAND);
     layers.push({
-      input: gradientSvg(w, scrimH, [[0, 0.66 * strength], [0.45, 0.28 * strength], [1, 0]]),
+      input: gradientSvg(w, scrimH, [[0, 0.88 * strength], [0.3, 0.62 * strength], [0.6, 0.24 * strength], [1, 0]], shadeColor),
       top: h - scrimH,
       left: 0,
     });
@@ -663,7 +789,15 @@ export async function renderSoftPoster(params: {
   const markIds = overlay.qualityTags ? normalizeQualityMarkIds(params.qualityMarkIds) : [];
   const markFs = labelTextPx(w, overlay, "qualityMarkSize");
   const topItems = await buildTopItems(markIds, ageLabel, markFs);
-  const topRow = fitTopRow({ label: trendText, items: topItems, fs: trendFs, itemsFs: markFs, w, padX });
+  const topRow = fitTopRow({
+    label: trendText,
+    items: topItems,
+    fs: trendFs,
+    itemsFs: markFs,
+    minScale: POSTER_TOP_ROW_MIN_SCALE,
+    w,
+    padX,
+  });
   const topRowHeight = Math.max(
     topRow.label ? topRow.fs * CAPSULE_HEIGHT : 0,
     topRow.items.length > 0 ? topRow.itemsFs * CAPSULE_HEIGHT : 0,
@@ -765,6 +899,14 @@ export async function renderSoftPoster(params: {
   }
   const topBandBottom = Math.max(topRowBottom, stackBottom, customTopBottom);
 
+  const topCapsules = overlay.pillAlpha > 0 ? [trendCapsule, marksCapsule].filter((c) => c != null) : [];
+  const [shaded, frostedPatches] = await Promise.all([
+    drawLogo && layers.length > 0
+      ? readPixels(openPixels(base).composite(layers.splice(0)))
+      : base,
+    Promise.all(topCapsules.map((c) => frostedPatch(base, c, pillOpacity(overlay)))),
+  ]);
+
   if (drawLogo && params.logoPath) {
     const { maxW: maxLogoW, maxH: maxLogoH } = logoMaxBox(w, h, overlay.logoSize);
     const footerLimit = hasFooter
@@ -802,9 +944,9 @@ export async function renderSoftPoster(params: {
         logoW === raster.width && logoH === raster.height
           ? raster.buffer
           : await sharp(raster.buffer).resize({ width: logoW, height: logoH, fit: "fill" }).png(INTERMEDIATE_PNG).toBuffer();
-      const sample = await sampleLogo(logo, baseBuf, rect);
+      const [sample, shadow] = await Promise.all([sampleLogo(logo, openPixels(shaded), rect), logoShadow(logo, w)]);
       const scrimAlpha = logoScrimAlpha(sample.meanLogoLum, sample.backdropHigh);
-      return { logo, rect, scrimAlpha, share: logoLegibleShare(sample, scrimAlpha) };
+      return { logo, rect, shadow, scrimAlpha, share: logoLegibleShare(sample, scrimAlpha) };
     };
 
     let chosen: Awaited<ReturnType<typeof placeLogo>> = null;
@@ -820,9 +962,8 @@ export async function renderSoftPoster(params: {
     }
 
     if (chosen) {
-      const { logo, rect, scrimAlpha } = chosen;
-      const shadow = await logoShadow(logo, w);
-      if (scrimAlpha > 0) layers.push(logoScrim(rect, w, h, scrimAlpha));
+      const { logo, rect, shadow, scrimAlpha } = chosen;
+      if (scrimAlpha > 0) layers.push(logoScrim(rect, w, h, scrimAlpha, w, shadeColor));
       layers.push(
         {
           input: shadow.input,
@@ -833,6 +974,8 @@ export async function renderSoftPoster(params: {
       );
     }
   }
+
+  layers.push(...frostedPatches);
 
   const svgParts: string[] = [];
   let genreRight = w - padX;
@@ -880,10 +1023,8 @@ export async function renderSoftPoster(params: {
         cx,
         cy: footerCenterY,
         diameter: ringD,
-        stroke: ringStroke,
         valueTen,
         color: ratingColorValue,
-        scoreFs,
       }),
     );
     genreRight = cx - ringD / 2 - Math.round(w * FOOTER_GAP);
@@ -891,16 +1032,14 @@ export async function renderSoftPoster(params: {
 
   const glyphLayers: OverlayOptions[] = [];
   if (marksCapsule) {
-    const drawn = await marksCapsuleSvg(baseBuf, marksCapsule, pillOpacity(overlay));
+    const drawn = await marksCapsuleSvg(baseBuf, marksCapsule, 0);
     svgParts.push(...drawn.parts);
     glyphLayers.push(...drawn.glyphs);
   }
 
-  const genreCapsule = genreRaw ? capsuleAt(genreRaw, genreFs, padX, footerCenterY, genreRight - padX) : null;
-  const capsules = [genreCapsule, trendCapsule].filter((c): c is Capsule => c != null);
-  for (const parts of await Promise.all(capsules.map((c) => capsuleSvg(baseBuf, c, pillOpacity(overlay))))) {
-    svgParts.push(...parts);
-  }
+  const genreCapsule = genreRaw ? fitCapsuleAt(genreRaw, genreFs, padX, footerCenterY, genreRight - padX) : null;
+  if (genreCapsule) svgParts.push(...(await capsuleSvg(baseBuf, genreCapsule, pillOpacity(overlay))));
+  if (trendCapsule) svgParts.push(...(await capsuleSvg(baseBuf, trendCapsule, 0)));
 
   if (svgParts.length > 0) {
     layers.push({
@@ -913,5 +1052,5 @@ export async function renderSoftPoster(params: {
   }
 
   layers.push(...glyphLayers, ...badgeGlyphs);
-  return encodePosterImage(layers.length > 0 ? sharp(baseBuf).composite(layers) : baseBuf);
+  return encodePosterImage(layers.length > 0 ? openPixels(shaded).composite(layers) : openPixels(shaded));
 }

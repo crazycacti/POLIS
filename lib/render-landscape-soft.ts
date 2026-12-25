@@ -28,7 +28,6 @@ import {
   pillOpacity,
   RATING_BADGE_SCALE,
   RING_DIAMETER,
-  RING_STROKE,
   ratingRingSvg,
   ringColor,
   sampleLogo,
@@ -128,7 +127,6 @@ export async function renderLandscapeSoft(params: {
   const showRing = badgeTexts.length === 0 && valueTen != null && Number.isFinite(valueTen);
   const ringScale = textSizeFactor(overlay, "ratingFontSize");
   const ringD = Math.round(sizeRef * RING_DIAMETER * ringScale);
-  const ringStroke = Math.max(2, sizeRef * RING_STROKE * ringScale);
   const scoreFs = scoreTextPx(sizeRef, overlay);
   const trendFs = labelTextPx(sizeRef, overlay, "trendFontSize");
   const pillH = Math.round(trendFs * CAPSULE_HEIGHT);
@@ -178,10 +176,8 @@ export async function renderLandscapeSoft(params: {
         cx: cursor + ringD / 2,
         cy: rowCenterY,
         diameter: ringD,
-        stroke: ringStroke,
         valueTen,
         color: ringColor(overlay, valueTen, params.ratingColorSource),
-        scoreFs,
       }),
     );
     cursor += ringD + gap;

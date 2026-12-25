@@ -2,9 +2,21 @@ import { describe, expect, test } from "bun:test";
 import sharp from "sharp";
 
 import { parseCustomBadges } from "@/lib/custom-badges";
-import { parsePosterOverlayQuery, serializePosterQuery } from "@/lib/poster-query";
-import { softFontAvailable } from "@/lib/poster-soft-font";
-import { fitTopRow, logoLegibleShare, logoScrimAlpha, ratingCapsuleAt, renderSoftPoster } from "@/lib/render-poster-soft";
+import { parsePosterOverlayQuery, POSTER_OVERLAY_DEFAULTS, serializePosterQuery } from "@/lib/poster-query";
+import { measureSoftText, softFontAvailable } from "@/lib/poster-soft-font";
+import { labelTextPx, scoreTextPx } from "@/lib/poster-type-scale";
+import {
+  capsuleAt,
+  fitBadgeRow,
+  fitTopRow,
+  logoLegibleShare,
+  logoScrimAlpha,
+  POSTER_TOP_ROW_MIN_SCALE,
+  RATING_BADGE_SCALE,
+  ratingCapsuleAt,
+  renderSoftPoster,
+  topTabAt,
+} from "@/lib/render-poster-soft";
 
 describe("poster look options", () => {
   test("soft and medium logo are the defaults and survive a round trip", () => {
@@ -266,5 +278,79 @@ describe("classic score pill", () => {
     expect(starred.rect.left + starred.rect.width).toBe(460);
     expect(starred.rect.width).toBeGreaterThan(plain.rect.width);
     expect(starred.text).toBe("8.4");
+  });
+});
+
+describe("long top labels", () => {
+  test.skipIf(!softFontAvailable())("the longest label is never cut, even at TV text size", () => {
+    for (const fs of [35, 42, 56]) {
+      const label = "Golden Globe Nominee";
+      const row = fitTopRow({ label, items: [], fs, w: 500, padX: 40 });
+      expect(topTabAt(label, row.fs, 500, 420)?.text).toBe(label);
+    }
+  });
+});
+
+async function renderOn(art: Buffer, query: string, extra: Partial<Parameters<typeof renderSoftPoster>[0]> = {}) {
+  const out = await renderSoftPoster({
+    imageBuffer: art,
+    artTextless: true,
+    overlay: parsePosterOverlayQuery(new URLSearchParams(query)),
+    genreNames: [],
+    ratingValueTen: null,
+    ratingColorSource: "imdb",
+    trendBadges: [],
+    qualityMarkIds: [],
+    ageBadge: null,
+    logoPath: null,
+    ...extra,
+  });
+  return sharp(out!).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+}
+
+describe("default sizes on the poster", () => {
+  test.skipIf(!softFontAvailable())("the top label stays readable on art that is half white and half black", async () => {
+    const black = await sharp({ create: { width: 250, height: 750, channels: 3, background: "#000" } }).png().toBuffer();
+    const art = await sharp({ create: { width: 500, height: 750, channels: 3, background: "#fff" } })
+      .composite([{ input: black, left: 250, top: 0 }])
+      .png()
+      .toBuffer();
+    const { data, info } = await renderOn(art, "trend=1&logo=0&rating=0", {
+      trendBadges: [{ text: "Certified Fresh", kind: "trend" }],
+    });
+    const behindLabel = Array.from({ length: 60 }, (_, x) => data[(5 * info.width + 175 + x) * info.channels]!);
+    expect(Math.max(...behindLabel)).toBeLessThanOrEqual(128);
+  });
+
+  test.skipIf(!softFontAvailable())("a label, two marks and an age rating all fit", () => {
+    const fs = labelTextPx(500, POSTER_OVERLAY_DEFAULTS, "trendFontSize");
+    const items = ["4K", "HDR", "TV-MA"].map((text) => ({
+      kind: "text" as const,
+      text,
+      width: measureSoftText(text, fs, 600),
+    }));
+    const row = fitTopRow({ label: "Certified Fresh", items, fs, minScale: POSTER_TOP_ROW_MIN_SCALE, w: 500, padX: 40 });
+    expect(row.items).toHaveLength(3);
+  });
+
+  test.skipIf(!softFontAvailable())("three site scores all fit beside each other", () => {
+    const fs = Math.round(scoreTextPx(500, POSTER_OVERLAY_DEFAULTS) * RATING_BADGE_SCALE);
+    const boxes = ["IMDb 8.4", "RT 93%", "TMDB 8.4"].map((text) => ({ width: capsuleAt(text, fs, 0, 0, 420)!.rect.width }));
+    expect(fitBadgeRow(boxes, 10, 420)).toHaveLength(3);
+  });
+});
+
+describe("unusual source art", () => {
+  test.skipIf(!softFontAvailable())("grayscale and half transparent art still make an opaque poster", async () => {
+    const plain = sharp({ create: { width: 500, height: 750, channels: 3, background: "#8090a0" } });
+    const gray = await plain.clone().grayscale().toColourspace("b-w").png().toBuffer();
+    const transparent = await plain.clone().ensureAlpha(0.5).png().toBuffer();
+    for (const art of [gray, transparent]) {
+      const { info } = await renderOn(art, "trend=1&logo=0", {
+        trendBadges: [{ text: "Certified Fresh", kind: "trend" }],
+        ratingValueTen: 8.4,
+      });
+      expect([info.width, info.height, info.channels]).toEqual([500, 750, 3]);
+    }
   });
 });

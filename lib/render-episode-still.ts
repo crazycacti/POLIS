@@ -43,8 +43,6 @@ const BAND_STOPS: [number, number][] = [
   [1, 0],
 ];
 const RING_DIAMETER_SHARE = 0.3;
-const RING_STROKE_SHARE = 0.09;
-const RING_SCORE_FS_SHARE = 0.3;
 const MATCH_BOTTOM_LIFT = 1.5;
 const CORNER_BOTTOM_LIFT = 1.5;
 const TAB_MAX_WIDTH_SHARE = 0.6;
@@ -205,10 +203,8 @@ async function matchParts(base: Buffer, labels: EpisodeLabels, look: EpisodeLook
         cx: w - padX - diameter / 2,
         cy: bottom - diameter / 2,
         diameter,
-        stroke: diameter * RING_STROKE_SHARE,
         valueTen: labels.score,
         color: ringColor(look, labels.score, "tmdb"),
-        scoreFs: Math.round(diameter * RING_SCORE_FS_SHARE),
       }),
     );
   }

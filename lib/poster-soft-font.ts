@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as opentype from "opentype.js";
 
-import { getOverlayFont } from "@/lib/overlay-font-metrics";
+import { getOverlayFont, roundedPathData } from "@/lib/overlay-font-metrics";
 
 export type SoftFontWeight = 600 | 700;
 
@@ -104,7 +104,7 @@ export function softTextPath(
     const hit = glyphFor(ch, weight);
     if (!hit) continue;
     const scale = fontSize / hit.font.unitsPerEm;
-    parts.push(hit.glyph.getPath(cursor, baseline, fontSize).toPathData(2));
+    parts.push(roundedPathData(hit.glyph.getPath(cursor, baseline, fontSize)));
     ascent = Math.max(ascent, hit.font.ascender * scale);
     cursor += (hit.glyph.advanceWidth ?? 0) * scale;
   }

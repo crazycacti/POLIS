@@ -1,7 +1,7 @@
 import { POSTER_OVERLAY_DEFAULTS, type LogoSize, type PosterOverlayQuery } from "@/lib/poster-query";
 
-export const LABEL_TEXT_SHARE = 0.058;
-export const SCORE_TEXT_SHARE = 0.064;
+export const LABEL_TEXT_SHARE = 0.066;
+export const SCORE_TEXT_SHARE = 0.07;
 export const LOGO_WIDTH_SHARE: Record<LogoSize, number> = { small: 0.5, medium: 0.66, large: 0.8 };
 export const LOGO_MAX_HEIGHT_SHARE = 0.24;
 export const LOGO_GAP_SHARE = 0.035;
