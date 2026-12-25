@@ -24,6 +24,12 @@ const nextConfig: NextConfig = {
       { source: "/:path*", headers: [{ key: "X-Content-Type-Options", value: "nosniff" }] },
       { source: "/:configId([A-Za-z0-9_-]{12,48})/:path*", headers: noReferrer },
       { source: "/api/config/:path*", headers: noReferrer },
+      {
+        source: "/demo-posters/:file*",
+        has: [{ type: "query", key: "r" }],
+        headers: [{ key: "Cache-Control", value: "public, max-age=604800" }],
+      },
+      { source: "/logo.png", headers: [{ key: "Cache-Control", value: "public, max-age=86400" }] },
     ];
   },
   images: {

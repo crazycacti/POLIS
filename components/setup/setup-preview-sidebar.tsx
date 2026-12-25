@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { PosterPart } from "@/components/setup/setup-poster-parts";
 import { SetupTitleSearch } from "@/components/setup/setup-title-search";
 import { SetupSegmented } from "@/components/setup/setup-ui";
-import { usePreloadedPosterSrc } from "@/components/setup/use-preloaded-poster-src";
+import { useDebouncedValue, usePreloadedPosterSrc } from "@/components/setup/use-preloaded-poster-src";
 import {
   usePreviewFallbacks,
   withPreviewRetry,
@@ -21,6 +21,7 @@ import { PREVIEW_SMALL_THUMB_WIDTH, previewThumbSrcSet } from "@/lib/preview-siz
 import type { PreviewTitle } from "@/lib/preview-title-list";
 
 const CUSTOM_TITLE = "custom";
+const THUMB_REDRAW_DELAY_MS = 1500;
 const CHIP_SIZES = "(min-width: 64rem) 72px, 48px";
 
 export type PreviewImageSrcs = { full: string; thumb: string; thumbSrcSet?: string };
@@ -150,11 +151,21 @@ export function SetupPreviewSidebar(props: {
   const ratingOnTop = overlay.ratingBadgePosition === "top" && parseRatingBadgeSources(overlay.ratingBadges).length > 0;
   const { stateFor, reportError } = usePreviewFallbacks();
 
-  const { liveTitles, previewForImdb, overlayQueryString, showcaseQueryString } = props;
+  const { liveTitles, previewForImdb, overlayQueryString, showcaseQueryString, landscape } = props;
+  const look = useMemo(
+    () => ({ previewForImdb, overlayQueryString, showcaseQueryString, landscape }),
+    [landscape, overlayQueryString, previewForImdb, showcaseQueryString],
+  );
+  const [lookBeforeSettingsLoad] = useState(look);
+  const settledLook = useDebouncedValue(look, THUMB_REDRAW_DELAY_MS);
+  const thumbLook =
+    settledLook === lookBeforeSettingsLoad || settledLook.landscape !== landscape ? look : settledLook;
   const options = useMemo<TitleOption[]>(
     () =>
       liveTitles.length > 0
         ? liveTitles.map((title, index) => {
+            const { previewForImdb, overlayQueryString, showcaseQueryString } =
+              title.imdbId === (selected ?? liveTitles[0]?.imdbId) ? look : thumbLook;
             const srcs = previewForImdb(title.imdbId);
             const state = stateFor(srcs.full);
             if (state?.fallback) return demoOption(title.imdbId, index, overlayQueryString, showcaseQueryString);
@@ -168,8 +179,12 @@ export function SetupPreviewSidebar(props: {
               fallbackKey: srcs.full,
             };
           })
-        : DEMO_TITLES.map((demo, index) => demoOption(demo.id, index, overlayQueryString, showcaseQueryString)),
-    [liveTitles, overlayQueryString, previewForImdb, showcaseQueryString, stateFor],
+        : DEMO_TITLES.map((demo, index) => {
+            const { overlayQueryString, showcaseQueryString } =
+              demo.id === (selected ?? DEMO_TITLES[0]?.id) ? look : thumbLook;
+            return demoOption(demo.id, index, overlayQueryString, showcaseQueryString);
+          }),
+    [liveTitles, look, selected, stateFor, thumbLook],
   );
   const usingCustom = selected === CUSTOM_TITLE;
   const activeOption = usingCustom

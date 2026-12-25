@@ -267,15 +267,14 @@ export function SetupWorkspace(props: {
   }, [props.fixedConfigId]);
 
   useEffect(() => {
+    if (!catalogsHydrated) return;
     const cid = configId?.trim();
     setConfigLoadFailed(false);
     if (!cid) {
       setConfigExists(false);
       setProfileKeys(NO_KEY_CHANGES);
-      if (catalogsHydrated) {
-        setBaselineSource({ query: initialQueryString, catalogs: null, customBadges: [] });
-        setOverlaySettled(true);
-      }
+      setBaselineSource({ query: initialQueryString, catalogs: null, customBadges: [] });
+      setOverlaySettled(true);
       return;
     }
     if (createdHereConfigId.current === cid) {
@@ -649,7 +648,7 @@ export function SetupWorkspace(props: {
   const debouncedTitlesBody = useDebouncedValue(previewTitlesBody, PREVIEW_TITLES_DEBOUNCE_MS);
   const [previewTitles, setPreviewTitles] = useState<PreviewTitle[]>([]);
   useEffect(() => {
-    if (!catalogsHydrated) return;
+    if (!catalogsHydrated || debouncedTitlesBody !== previewTitlesBody) return;
     const controller = new AbortController();
     const init: RequestInit = debouncedTitlesBody
       ? {
@@ -671,7 +670,7 @@ export function SetupWorkspace(props: {
       }
     })();
     return () => controller.abort();
-  }, [catalogsHydrated, debouncedTitlesBody]);
+  }, [catalogsHydrated, debouncedTitlesBody, previewTitlesBody]);
 
   const patterns = origin ? aiometadataArtPatterns(origin, queryString) : null;
 
