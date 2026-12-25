@@ -118,8 +118,9 @@ export async function resolveTitleFromImdb(params: {
     detailsUrl.searchParams.set("language", language);
     detailsUrl.searchParams.set(
       "append_to_response",
-      stremioType === "movie" ? "release_dates,credits" : "content_ratings,aggregate_credits",
+      `${stremioType === "movie" ? "release_dates,credits" : "content_ratings,aggregate_credits"},images,external_ids`,
     );
+    detailsUrl.searchParams.set("include_image_language", tmdbIncludeImageLanguage(language));
     return tmdbApiGetOrThrow(detailsUrl, credential);
   };
   let detailsRaw = await metaDetails(tmdbId);
@@ -135,8 +136,8 @@ export async function resolveTitleFromImdb(params: {
   if (stremioType === "movie") {
     const d = detailsRaw as MovieDetailsJson;
     const [logo, externalIds] = await Promise.all([
-      optionalLookup(fetchLogoPath("movie", tmdbId, credential, language)),
-      optionalLookup(fetchExternalIds("movie", tmdbId, credential)),
+      optionalLookup(logoPathFor("movie", tmdbId, d, credential, language)),
+      optionalLookup(externalIdsFor("movie", tmdbId, d, credential)),
     ]);
     const credits = creditsBlockFromDetails(d);
     return {
@@ -157,8 +158,8 @@ export async function resolveTitleFromImdb(params: {
   const d = detailsRaw as MovieDetailsJson;
   let episodesIncomplete = false;
   const [logo, externalIds, videos] = await Promise.all([
-    optionalLookup(fetchLogoPath("tv", tmdbId, credential, language)),
-    optionalLookup(fetchExternalIds("tv", tmdbId, credential)),
+    optionalLookup(logoPathFor("tv", tmdbId, d, credential, language)),
+    optionalLookup(externalIdsFor("tv", tmdbId, d, credential)),
     fetchTmdbSeriesVideos({
       tmdbTvId: tmdbId,
       imdbId,
@@ -294,11 +295,13 @@ function mapResolved(
   };
 }
 
-async function fetchExternalIds(
+async function externalIdsFor(
   kind: "movie" | "tv",
   tmdbId: number,
+  details: MovieDetailsJson,
   credential: TmdbCredential,
 ): Promise<ExternalIdsJson | null> {
+  if (details.external_ids) return details.external_ids;
   const url = new URL(`https://api.themoviedb.org/3/${kind}/${tmdbId}/external_ids`);
   const raw = await tmdbApiGetOrThrow(url, credential);
   if (!raw || typeof raw !== "object") return null;
@@ -331,13 +334,15 @@ async function fetchTmdbLogos(
   return (raw as ImagesJson).logos ?? [];
 }
 
-async function fetchLogoPath(
+async function logoPathFor(
   kind: "movie" | "tv",
   tmdbId: number,
+  details: MovieDetailsJson,
   credential: TmdbCredential,
   language: string,
 ): Promise<string | null> {
-  const preferred = await fetchTmdbLogos(kind, tmdbId, credential, tmdbIncludeImageLanguage(language));
+  const preferred =
+    details.images?.logos ?? (await fetchTmdbLogos(kind, tmdbId, credential, tmdbIncludeImageLanguage(language)));
   if (preferred.length > 0) return pickLogoPath(preferred, language);
   return pickLogoPath(await fetchTmdbLogos(kind, tmdbId, credential, null), language);
 }
